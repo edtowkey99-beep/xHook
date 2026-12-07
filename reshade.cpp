@@ -1,10 +1,12 @@
 // NBA2K20 Android - simple ReShade-style post-processing lib
 // Hooks eglSwapBuffers (via xHook) and applies a fullscreen shader.
 // Config: /sdcard/Android/data/com.t2ksports.nba2k20and/files/reshade.cfg
+// Log:    /sdcard/reshade_log.txt
 
 #include <jni.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <stdarg.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <android/log.h>
@@ -14,8 +16,25 @@
 #include "xhook.h"
 
 #define TAG "NBA_RESHADE"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
+
+static void rs_log(int prio, const char *fmt, ...) {
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    __android_log_print(prio, TAG, "%s", buf);
+    static const char *paths[2] = {
+        "/sdcard/reshade_log.txt",
+        "/sdcard/Android/data/com.t2ksports.nba2k20and/files/reshade_log.txt"
+    };
+    for (int i = 0; i < 2; i++) {
+        FILE *f = fopen(paths[i], "a");
+        if (f) { fprintf(f, "%s\n", buf); fclose(f); }
+    }
+}
+#define LOGI(...) rs_log(ANDROID_LOG_INFO, __VA_ARGS__)
+#define LOGE(...) rs_log(ANDROID_LOG_ERROR, __VA_ARGS__)
 
 static const char *CFG_PATH =
     "/sdcard/Android/data/com.t2ksports.nba2k20and/files/reshade.cfg";
@@ -36,7 +55,7 @@ struct Settings {
 
 static void loadConfig() {
     FILE *f = fopen(CFG_PATH, "r");
-    if (!f) { LOGI("No cfg file, using defaults"); return; }
+    if (!f) { LOGI("No cfg file at %s, using defaults", CFG_PATH); return; }
     char line[128];
     while (fgets(line, sizeof(line), f)) {
         char *eq = strchr(line, '=');
@@ -56,7 +75,8 @@ static void loadConfig() {
         else if (!strcmp(line, "dlss5_aa")) S.aa = v;
     }
     fclose(f);
-    LOGI("Config loaded");
+    LOGI("Config loaded: enabled=%d sat=%.2f vig=%.2f contrast=%.2f real=%d dlss5=%d",
+         S.enabled, S.saturation, S.vignette, S.contrast, S.realistic, S.dlss5);
 }
 
 static const char *VS =
@@ -150,6 +170,7 @@ static GLint u_tex, u_px, u_sharpen, u_contrast, u_sat, u_vib, u_bright, u_vig;
 static GLint u_real, u_realstr, u_dlss, u_aa;
 static int g_w = 0, g_h = 0;
 static bool g_failed = false;
+static volatile int g_calls = 0;
 
 static bool initResources() {
     GLuint vs = compile(GL_VERTEX_SHADER, VS);
@@ -259,45 +280,84 @@ static void applyEffect(int w, int h) {
     if (dither) glEnable(GL_DITHER); else glDisable(GL_DITHER);
 }
 
-static EGLBoolean (*orig_eglSwapBuffers)(EGLDisplay, EGLSurface) = nullptr;
+static void doEffect(EGLDisplay dpy, EGLSurface surf) {
+    int n = ++g_calls;
+    if (!S.enabled || g_failed) return;
+    EGLContext ctx = eglGetCurrentContext();
+    if (ctx == EGL_NO_CONTEXT) return;
+    GLint major = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    if (glGetError() != GL_NO_ERROR) major = 2;
+    if (n <= 3) LOGI("swap call #%d ctx=%p GL major=%d", n, (void *)ctx, (int)major);
+    if (major < 3) return;
+    if (ctx != g_ctx) {
+        g_ctx = ctx;
+        if (!initResources()) { g_failed = true; LOGE("init failed"); return; }
+        const char *ver = (const char *)glGetString(GL_VERSION);
+        LOGI("Reshade initialised: %s", ver ? ver : "?");
+    }
+    EGLint w = 0, h = 0;
+    eglQuerySurface(dpy, surf, EGL_WIDTH, &w);
+    eglQuerySurface(dpy, surf, EGL_HEIGHT, &h);
+    if (n <= 3) LOGI("surface %dx%d", (int)w, (int)h);
+    if (w > 0 && h > 0) applyEffect(w, h);
+}
 
-static EGLBoolean my_eglSwapBuffers(EGLDisplay dpy, EGLSurface surf) {
-    if (S.enabled && !g_failed) {
-        EGLContext ctx = eglGetCurrentContext();
-        if (ctx != EGL_NO_CONTEXT) {
-            GLint major = 0;
-            glGetIntegerv(GL_MAJOR_VERSION, &major);
-            if (glGetError() != GL_NO_ERROR) major = 2;
-            if (major >= 3) {
-                if (ctx != g_ctx) {
-                    g_ctx = ctx;
-                    if (!initResources()) { g_failed = true; LOGE("init failed"); }
-                    else LOGI("Reshade initialised");
-                }
-                if (!g_failed) {
-                    EGLint w = 0, h = 0;
-                    eglQuerySurface(dpy, surf, EGL_WIDTH, &w);
-                    eglQuerySurface(dpy, surf, EGL_HEIGHT, &h);
-                    if (w > 0 && h > 0) applyEffect(w, h);
-                }
-            } else {
-                g_failed = true;
-                LOGE("GLES3 required, got %d", major);
-            }
+typedef void (*GenericFn)(void);
+typedef EGLBoolean (*SwapFn)(EGLDisplay, EGLSurface);
+typedef EGLBoolean (*SwapDamageFn)(EGLDisplay, EGLSurface, EGLint *, EGLint);
+
+static SwapFn orig_swap = nullptr;
+static SwapDamageFn orig_swap_damage = nullptr;
+static GenericFn (*orig_getproc)(const char *) = nullptr;
+
+static EGLBoolean my_swap(EGLDisplay dpy, EGLSurface surf) {
+    doEffect(dpy, surf);
+    return orig_swap ? orig_swap(dpy, surf) : EGL_FALSE;
+}
+
+static EGLBoolean my_swap_damage(EGLDisplay dpy, EGLSurface surf, EGLint *rects, EGLint nrects) {
+    doEffect(dpy, surf);
+    if (orig_swap_damage) return orig_swap_damage(dpy, surf, rects, nrects);
+    return orig_swap ? orig_swap(dpy, surf) : EGL_FALSE;
+}
+
+static GenericFn my_getproc(const char *name) {
+    GenericFn real = orig_getproc ? orig_getproc(name) : nullptr;
+    if (name && real) {
+        if (!strcmp(name, "eglSwapBuffers")) {
+            if (!orig_swap) orig_swap = (SwapFn)real;
+            return (GenericFn)my_swap;
+        }
+        if (!strcmp(name, "eglSwapBuffersWithDamageKHR") ||
+            !strcmp(name, "eglSwapBuffersWithDamageEXT")) {
+            if (!orig_swap_damage) orig_swap_damage = (SwapDamageFn)real;
+            return (GenericFn)my_swap_damage;
         }
     }
-    return orig_eglSwapBuffers(dpy, surf);
+    return real;
 }
 
 static void *installThread(void *) {
     loadConfig();
-    xhook_register(".*\\.so$", "eglSwapBuffers",
-                   (void *)my_eglSwapBuffers, (void **)&orig_eglSwapBuffers);
+    xhook_register(".*\\.so$", "eglSwapBuffers", (void *)my_swap, (void **)&orig_swap);
+    xhook_register(".*\\.so$", "eglSwapBuffersWithDamageKHR",
+                   (void *)my_swap_damage, (void **)&orig_swap_damage);
+    xhook_register(".*\\.so$", "eglSwapBuffersWithDamageEXT",
+                   (void *)my_swap_damage, (void **)&orig_swap_damage);
+    xhook_register(".*\\.so$", "eglGetProcAddress", (void *)my_getproc, (void **)&orig_getproc);
     xhook_ignore(".*libreshadenba\\.so$", nullptr);
-    // The game loads its libs after us, so keep refreshing for ~2 minutes.
+    xhook_ignore("^/system/.*", nullptr);
+    xhook_ignore("^/system_ext/.*", nullptr);
+    xhook_ignore("^/vendor/.*", nullptr);
+    xhook_ignore("^/product/.*", nullptr);
+    xhook_ignore("^/apex/.*", nullptr);
+    LOGI("hooks registered, refreshing for ~2 minutes");
+    // The game loads its libs after us, so keep refreshing.
     for (int i = 0; i < 240; i++) {
         xhook_refresh(0);
-        if (i == 0) LOGI("eglSwapBuffers hook refresh started");
+        if (i == 5 || i == 40 || i == 120 || i == 239)
+            LOGI("hook check #%d: swap calls so far=%d", i, (int)g_calls);
         usleep(500000);
     }
     LOGI("hook refresh finished");
@@ -305,6 +365,7 @@ static void *installThread(void *) {
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
+    LOGI("JNI_OnLoad: libreshadenba loaded");
     pthread_t t;
     pthread_create(&t, nullptr, installThread, nullptr);
     pthread_detach(t);

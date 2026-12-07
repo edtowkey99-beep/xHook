@@ -316,13 +316,18 @@ static float uiScale(float H) {
 // ---------------------------------------------------------------- touch
 typedef int32_t (*GetActFn)(const void *);
 typedef float (*GetXYFn)(const void *, size_t);
+typedef float (*GetAxisFn)(const void *, int32_t, size_t);
 static GetActFn g_o_act = nullptr;
-static GetXYFn g_o_x = nullptr, g_o_y = nullptr;
+static GetXYFn g_o_x = nullptr, g_o_y = nullptr, g_o_rawx = nullptr, g_o_rawy = nullptr;
+static GetAxisFn g_o_axis = nullptr;
 static const void *volatile g_ev = nullptr;
 static volatile int g_act = 0;
-static volatile float g_px[8];
+static volatile float g_tx[8], g_ty[8];
+static volatile int g_hx = 0, g_hy = 0;
+static volatile int g_cnt[6];
 static volatile int g_touchCalls = 0;
 static volatile float g_maxX = 0, g_maxY = 0;
+static volatile double g_lastSample = 0;
 
 static void handleTap(float x, float y) {
     static double lastTap = 0;
@@ -337,26 +342,85 @@ static void handleTap(float x, float y) {
     if (u.hit) { lastTap = t; applyHit(u.hit); }
 }
 
+static void onCoord(const void *ev, size_t i, bool isY, float v) {
+    if (i >= 8) return;
+    g_touchCalls++;
+    if (isY) { g_ty[i] = v; g_hy |= (1 << i); if (v > g_maxY) g_maxY = v; }
+    else { g_tx[i] = v; g_hx |= (1 << i); if (v > g_maxX) g_maxX = v; }
+    if (!(((g_hx & g_hy) >> i) & 1)) return;
+    g_hx &= ~(1 << i);
+    g_hy &= ~(1 << i);
+    bool fire = false;
+    double t = nowSec();
+    if (g_cnt[0] > 0) {
+        if (ev == g_ev) {
+            int a = g_act & 0xff, idx = (g_act >> 8) & 0xff;
+            fire = (a == 0 && i == 0) || (a == 5 && (int)i == idx);
+        }
+    } else {
+        fire = (t - g_lastSample > 0.12);
+    }
+    g_lastSample = t;
+    if (fire) handleTap(g_tx[i], g_ty[i]);
+}
+
 static int32_t my_getAction(const void *ev) {
     int32_t a = g_o_act ? g_o_act(ev) : 0;
+    g_cnt[0]++;
     g_ev = ev; g_act = a;
     return a;
 }
 static float my_getX(const void *ev, size_t i) {
-    float x = g_o_x ? g_o_x(ev, i) : 0;
-    if (i < 8) g_px[i] = x;
-    if (x > g_maxX) g_maxX = x;
-    return x;
+    float v = g_o_x ? g_o_x(ev, i) : 0;
+    g_cnt[1]++;
+    onCoord(ev, i, false, v);
+    return v;
 }
 static float my_getY(const void *ev, size_t i) {
-    float y = g_o_y ? g_o_y(ev, i) : 0;
-    g_touchCalls++;
-    if (y > g_maxY) g_maxY = y;
-    if (ev == g_ev && i < 8) {
-        int a = g_act & 0xff, idx = (g_act >> 8) & 0xff;
-        if ((a == 0 && i == 0) || (a == 5 && (int)i == idx)) handleTap(g_px[i], y);
+    float v = g_o_y ? g_o_y(ev, i) : 0;
+    g_cnt[2]++;
+    onCoord(ev, i, true, v);
+    return v;
+}
+static float my_getRawX(const void *ev, size_t i) {
+    float v = g_o_rawx ? g_o_rawx(ev, i) : 0;
+    g_cnt[4]++;
+    onCoord(ev, i, false, v);
+    return v;
+}
+static float my_getRawY(const void *ev, size_t i) {
+    float v = g_o_rawy ? g_o_rawy(ev, i) : 0;
+    g_cnt[5]++;
+    onCoord(ev, i, true, v);
+    return v;
+}
+static float my_getAxis(const void *ev, int32_t axis, size_t i) {
+    float v = g_o_axis ? g_o_axis(ev, axis, i) : 0;
+    g_cnt[3]++;
+    if (axis == 0) onCoord(ev, i, false, v);
+    else if (axis == 1) onCoord(ev, i, true, v);
+    return v;
+}
+
+static void *touchLogThread(void *) {
+    int marks[3] = {30, 90, 180};
+    int last = 0;
+    for (int k = 0; k < 3; k++) {
+        sleep(marks[k] - last);
+        last = marks[k];
+        LOGI("touch cnt: act=%d x=%d y=%d axis=%d rawx=%d rawy=%d maxTouch=%.0fx%.0f",
+             g_cnt[0], g_cnt[1], g_cnt[2], g_cnt[3], g_cnt[4], g_cnt[5], g_maxX, g_maxY);
     }
-    return y;
+    return nullptr;
+}
+
+__attribute__((constructor)) static void touchInit() {
+    xhook_register(".*\\.so$", "AMotionEvent_getAxisValue", (void *)my_getAxis, (void **)&g_o_axis);
+    xhook_register(".*\\.so$", "AMotionEvent_getRawX", (void *)my_getRawX, (void **)&g_o_rawx);
+    xhook_register(".*\\.so$", "AMotionEvent_getRawY", (void *)my_getRawY, (void **)&g_o_rawy);
+    pthread_t t;
+    pthread_create(&t, nullptr, touchLogThread, nullptr);
+    pthread_detach(t);
 }
 
 // bahagi 2

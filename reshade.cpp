@@ -4,6 +4,7 @@
 
 #include <jni.h>
 #include <pthread.h>
+#include <unistd.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <android/log.h>
@@ -293,8 +294,13 @@ static void *installThread(void *) {
     xhook_register(".*\\.so$", "eglSwapBuffers",
                    (void *)my_eglSwapBuffers, (void **)&orig_eglSwapBuffers);
     xhook_ignore(".*libreshadenba\\.so$", nullptr);
-    xhook_refresh(0);
-    LOGI("eglSwapBuffers hook installed");
+    // The game loads its libs after us, so keep refreshing for ~2 minutes.
+    for (int i = 0; i < 240; i++) {
+        xhook_refresh(0);
+        if (i == 0) LOGI("eglSwapBuffers hook refresh started");
+        usleep(500000);
+    }
+    LOGI("hook refresh finished");
     return nullptr;
 }
 

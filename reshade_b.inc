@@ -1,415 +1,282 @@
-// reshade_b.inc - bahagi 2 ng reshade.cpp (huwag i-compile mag-isa)
-// ---------------------------------------------------------------- GL resources
-static const char *VS_FULL =
-    "#version 300 es\n"
-    "out vec2 vUV;\n"
-    "void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));\n"
-    " vUV=p; gl_Position=vec4(p*2.-1.,0.,1.); }\n";
+// reshade_b.inc - bahagi 2 (menu UI at touch). Huwag i-compile mag-isa.
 
-static const char *FS_FX =
-    "#version 300 es\n"
-    "precision highp float;\n"
-    "uniform sampler2D uTex; uniform vec2 uPx;\n"
-    "uniform float uSharpen,uContrast,uSat,uVib,uBright,uVig,uWarm,uReal,uRealStr,uDlss,uAA;\n"
-    "in vec2 vUV; out vec4 o;\n"
-    "float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\n"
-    "vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}\n"
-    "void main(){\n"
-    " vec3 c=texture(uTex,vUV).rgb;\n"
-    " vec3 n=texture(uTex,vUV+vec2(0.,uPx.y)).rgb;\n"
-    " vec3 s=texture(uTex,vUV-vec2(0.,uPx.y)).rgb;\n"
-    " vec3 e=texture(uTex,vUV+vec2(uPx.x,0.)).rgb;\n"
-    " vec3 w=texture(uTex,vUV-vec2(uPx.x,0.)).rgb;\n"
-    " vec3 nb=(n+s+e+w)*.25;\n"
-    " float edge=abs(luma(n)-luma(s))+abs(luma(e)-luma(w));\n"
-    " float amt=uSharpen;\n"
-    " if(uDlss>.5){\n"
-    "  vec3 bl=(c*2.+n+s+e+w)/6.;\n"
-    "  c=mix(c,bl,smoothstep(.08,.35,edge)*uAA*.6);\n"
-    "  amt=uSharpen*1.3*(1.-smoothstep(.25,.7,edge));\n"
-    " }\n"
-    " c+=(c-nb)*amt;\n"
-    " if(uReal>.5){\n"
-    "  vec3 g=vec3(0.);\n"
-    "  vec2 r=uPx*4.;\n"
-    "  g+=max(texture(uTex,vUV+vec2(r.x,r.y)).rgb-.72,0.);\n"
-    "  g+=max(texture(uTex,vUV+vec2(-r.x,r.y)).rgb-.72,0.);\n"
-    "  g+=max(texture(uTex,vUV+vec2(r.x,-r.y)).rgb-.72,0.);\n"
-    "  g+=max(texture(uTex,vUV+vec2(-r.x,-r.y)).rgb-.72,0.);\n"
-    "  g+=max(texture(uTex,vUV+vec2(2.*r.x,0.)).rgb-.72,0.);\n"
-    "  g+=max(texture(uTex,vUV-vec2(2.*r.x,0.)).rgb-.72,0.);\n"
-    "  g+=max(texture(uTex,vUV+vec2(0.,2.*r.y)).rgb-.72,0.);\n"
-    "  g+=max(texture(uTex,vUV-vec2(0.,2.*r.y)).rgb-.72,0.);\n"
-    "  c+=g*.125*.9*uRealStr;\n"
-    "  vec3 f=aces(c*1.1);\n"
-    "  c=mix(c,f,.6*clamp(uRealStr,0.,1.));\n"
-    "  float l0=luma(c);\n"
-    "  c+=(vec3(-.02,.01,.03)*(1.-l0)+vec3(.03,.01,-.02)*l0)*uRealStr;\n"
-    " }\n"
-    " c.r*=1.+.10*uWarm; c.g*=1.+.02*uWarm; c.b*=1.-.12*uWarm;\n"
-    " c=(c-.5)*uContrast+.5+uBright;\n"
-    " float l=luma(c);\n"
-    " c=mix(vec3(l),c,uSat);\n"
-    " float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));\n"
-    " c=mix(vec3(l),c,1.+uVib*(1.-(mx-mn)));\n"
-    " float d=length(vUV-.5)*1.4142;\n"
-    " c*=1.-uVig*smoothstep(.35,1.,d);\n"
-    " o=vec4(clamp(c,0.,1.),1.);\n"
-    "}\n";
+// one function used both for drawing (test=false) and for hit testing (test=true)
+struct UI {
+    std::vector<float> *v = nullptr;
+    bool test = false;
+    float tx = 0, ty = 0;
+    int hit = 0;
+    float W = 0, H = 0, sc = 3;
 
-static const char *VS_UI =
-    "#version 300 es\n"
-    "layout(location=0) in vec2 aPos; layout(location=1) in vec2 aUV; layout(location=2) in vec4 aCol;\n"
-    "uniform vec2 uScr; out vec2 vUV; out vec4 vCol;\n"
-    "void main(){ vUV=aUV; vCol=aCol;\n"
-    " gl_Position=vec4(aPos.x/uScr.x*2.-1., 1.-aPos.y/uScr.y*2., 0., 1.); }\n";
-
-static const char *FS_UI =
-    "#version 300 es\n"
-    "precision mediump float;\n"
-    "uniform sampler2D uFont; in vec2 vUV; in vec4 vCol; out vec4 o;\n"
-    "void main(){ float t=texture(uFont,vUV).r; o=vec4(vCol.rgb,vCol.a*t); }\n";
-
-static GLuint compile(GLenum type, const char *src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[512];
-        glGetShaderInfoLog(s, sizeof log, nullptr, log);
-        LOGE("shader compile error: %s", log);
-        glDeleteShader(s);
-        return 0;
+    void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+              const float *c) {
+        float d[6][8] = {
+            {x0,y0,u0,v0,c[0],c[1],c[2],c[3]}, {x1,y0,u1,v0,c[0],c[1],c[2],c[3]},
+            {x0,y1,u0,v1,c[0],c[1],c[2],c[3]}, {x1,y0,u1,v0,c[0],c[1],c[2],c[3]},
+            {x1,y1,u1,v1,c[0],c[1],c[2],c[3]}, {x0,y1,u0,v1,c[0],c[1],c[2],c[3]}};
+        for (int i = 0; i < 6; i++) for (int j = 0; j < 8; j++) v->push_back(d[i][j]);
     }
-    return s;
+    void rect(float x, float y, float w, float h, const float *c) {
+        if (test) return;
+        float u = 4.0f / ATLAS_W;
+        quad(x, y, x + w, y + h, u, 0.5f, u, 0.5f, c);
+    }
+    float textW(const char *s, float scale) { return (float)strlen(s) * 6 * scale; }
+    void text(const char *s, float x, float y, float scale, const float *c) {
+        if (test) return;
+        for (; *s; s++) {
+            char ch = *s;
+            if (ch >= 'a' && ch <= 'z') ch -= 32;
+            const char *p = ch ? strchr(CH, ch) : nullptr;
+            if (p && ch) {
+                int cell = (int)(p - CH) + 1;
+                quad(x, y, x + 6 * scale, y + 8 * scale,
+                     (cell * 8) / (float)ATLAS_W, 0.f, (cell * 8 + 6) / (float)ATLAS_W, 1.f, c);
+            }
+            x += 6 * scale;
+        }
+    }
+    void zone(int id, float x, float y, float w, float h) {
+        if (test && tx >= x && tx <= x + w && ty >= y && ty <= y + h) hit = id;
+    }
+    void button(int id, float x, float y, float w, float h, const char *label, const float *bg,
+                float tscale) {
+        if (test) { zone(id, x, y, w, h); return; }
+        static const float white[4] = {1, 1, 1, 1};
+        rect(x, y, w, h, bg);
+        float tw = textW(label, tscale);
+        text(label, x + (w - tw) / 2 + 0.5f * tscale, y + (h - 8 * tscale) / 2, tscale, white);
+    }
+};
+
+static const float C_PANEL[4] = {0.05f, 0.05f, 0.07f, 0.92f};
+static const float C_BTN[4] = {0.22f, 0.24f, 0.30f, 1.0f};
+static const float C_ON[4] = {0.10f, 0.55f, 0.28f, 1.0f};
+static const float C_OFF[4] = {0.35f, 0.15f, 0.15f, 1.0f};
+static const float C_ICON[4] = {0.10f, 0.10f, 0.15f, 0.75f};
+static const float C_WHITE[4] = {1, 1, 1, 1};
+static const float C_DIM[4] = {0.75f, 0.80f, 0.90f, 1};
+static const float C_ACC[4] = {0.95f, 0.65f, 0.15f, 1};
+static const float C_TRACK[4] = {0.25f, 0.27f, 0.33f, 1};
+static const float C_KNOB[4] = {0.96f, 0.96f, 0.98f, 1};
+
+static float uiScale(float H) {
+    float s = floorf(H / 360.f + 0.5f);
+    return s < 2 ? 2 : s;
 }
 
-static GLuint makeProg(const char *vs, const char *fs) {
-    GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
-    if (!v || !f) return 0;
-    GLuint p = glCreateProgram();
-    glAttachShader(p, v);
-    glAttachShader(p, f);
-    glLinkProgram(p);
-    GLint ok = 0;
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[512];
-        glGetProgramInfoLog(p, sizeof log, nullptr, log);
-        LOGE("link error: %s", log);
-        return 0;
-    }
+struct Panel { float px, py, pw, ph, tH, bH, areaY, rh, colw; };
+static Panel panelGeom(float W, float H) {
+    Panel p;
+    p.pw = W * 0.84f; p.ph = H * 0.94f;
+    p.px = (W - p.pw) / 2; p.py = H * 0.03f;
+    p.tH = H * 0.08f; p.bH = H * 0.20f;
+    p.areaY = p.py + p.tH;
+    p.rh = (p.ph - p.tH - p.bH) / PER_COL;
+    p.colw = p.pw / 2;
     return p;
 }
-
-struct Res {
-    EGLContext ctx = EGL_NO_CONTEXT;
-    bool ok = false;
-    GLuint prog = 0, vao = 0, tex = 0, uiProg = 0, uiVao = 0, uiVbo = 0, font = 0;
-    int tw = 0, th = 0;
-    GLint uTex, uPx, uSharpen, uContrast, uSat, uVib, uBright, uVig, uWarm, uReal, uRealStr,
-        uDlss, uAA, uScr, uFont;
-};
-static Res g_res[4];
-
-static void initRes(Res &r) {
-    r.prog = makeProg(VS_FULL, FS_FX);
-    r.uiProg = makeProg(VS_UI, FS_UI);
-    if (!r.prog || !r.uiProg) { r.ok = false; return; }
-    GLuint p = r.prog;
-    r.uTex = glGetUniformLocation(p, "uTex");
-    r.uPx = glGetUniformLocation(p, "uPx");
-    r.uSharpen = glGetUniformLocation(p, "uSharpen");
-    r.uContrast = glGetUniformLocation(p, "uContrast");
-    r.uSat = glGetUniformLocation(p, "uSat");
-    r.uVib = glGetUniformLocation(p, "uVib");
-    r.uBright = glGetUniformLocation(p, "uBright");
-    r.uVig = glGetUniformLocation(p, "uVig");
-    r.uWarm = glGetUniformLocation(p, "uWarm");
-    r.uReal = glGetUniformLocation(p, "uReal");
-    r.uRealStr = glGetUniformLocation(p, "uRealStr");
-    r.uDlss = glGetUniformLocation(p, "uDlss");
-    r.uAA = glGetUniformLocation(p, "uAA");
-    r.uScr = glGetUniformLocation(r.uiProg, "uScr");
-    r.uFont = glGetUniformLocation(r.uiProg, "uFont");
-
-    glGenVertexArrays(1, &r.vao);
-
-    glGenTextures(1, &r.tex);
-    glBindTexture(GL_TEXTURE_2D, r.tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-    // font atlas
-    std::vector<unsigned char> a(ATLAS_W * ATLAS_H, 0);
-    for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) a[y * ATLAS_W + x] = 255;
-    for (int g = 0; g < NGLYPH; g++)
-        for (int row = 0; row < 7; row++)
-            for (int c = 0; c < 5; c++)
-                if (GL5[g][row] & (1 << (4 - c))) a[row * ATLAS_W + (g + 1) * 8 + c] = 255;
-    glGenTextures(1, &r.font);
-    glBindTexture(GL_TEXTURE_2D, r.font);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS_W, ATLAS_H, 0, GL_RED, GL_UNSIGNED_BYTE, a.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-    glGenVertexArrays(1, &r.uiVao);
-    glGenBuffers(1, &r.uiVbo);
-    glBindVertexArray(r.uiVao);
-    glBindBuffer(GL_ARRAY_BUFFER, r.uiVbo);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 32, (void *)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 32, (void *)8);
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 32, (void *)16);
-    r.ok = true;
+static void trackGeom(int i, float W, float H, float sc, float &x, float &w) {
+    Panel p = panelGeom(W, H);
+    int col = i / PER_COL;
+    float cx = p.px + col * p.colw, pad = p.rh * 0.11f;
+    x = cx + p.colw * 0.34f;
+    float right = cx + p.colw - pad * 1.5f - 5 * 6 * sc - pad * 2;
+    w = right - x;
 }
 
-static Res *getRes(EGLContext ctx) {
-    for (int i = 0; i < 4; i++) if (g_res[i].ctx == ctx) return &g_res[i];
-    for (int i = 0; i < 4; i++)
-        if (g_res[i].ctx == EGL_NO_CONTEXT) { g_res[i].ctx = ctx; return &g_res[i]; }
-    return nullptr;
-}
-
-// ---------------------------------------------------------------- per-frame work
-static volatile int g_calls = 0;
-static volatile int g_copyErrLogged = 0;
-
-struct GLS {
-    GLint prog, vao, abuf, rfbo, dfbo, atex, tex0, samp0, vp[4];
-    GLint bsrc, bdst, bsa, bda, beq, beqa, unp;
-    GLboolean cm[4];
-    GLboolean blend, depth, cull, scis, sten, rd, a2c;
-};
-
-static void saveState(GLS &s) {
-    glGetIntegerv(GL_CURRENT_PROGRAM, &s.prog);
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &s.vao);
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &s.abuf);
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &s.rfbo);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &s.dfbo);
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &s.atex);
-    glActiveTexture(GL_TEXTURE0);
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &s.tex0);
-    glGetIntegerv(GL_SAMPLER_BINDING, &s.samp0);
-    glGetIntegerv(GL_VIEWPORT, s.vp);
-    glGetIntegerv(GL_BLEND_SRC_RGB, &s.bsrc);
-    glGetIntegerv(GL_BLEND_DST_RGB, &s.bdst);
-    glGetIntegerv(GL_BLEND_SRC_ALPHA, &s.bsa);
-    glGetIntegerv(GL_BLEND_DST_ALPHA, &s.bda);
-    glGetIntegerv(GL_BLEND_EQUATION_RGB, &s.beq);
-    glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &s.beqa);
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &s.unp);
-    glGetBooleanv(GL_COLOR_WRITEMASK, s.cm);
-    s.blend = glIsEnabled(GL_BLEND);
-    s.depth = glIsEnabled(GL_DEPTH_TEST);
-    s.cull = glIsEnabled(GL_CULL_FACE);
-    s.scis = glIsEnabled(GL_SCISSOR_TEST);
-    s.sten = glIsEnabled(GL_STENCIL_TEST);
-    s.rd = glIsEnabled(GL_RASTERIZER_DISCARD);
-    s.a2c = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
-}
-
-static void setEnabled(GLenum cap, GLboolean on) {
-    if (on) glEnable(cap); else glDisable(cap);
-}
-
-static void restoreState(const GLS &s) {
-    glUseProgram(s.prog);
-    glBindVertexArray(s.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, s.abuf);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, s.tex0);
-    glBindSampler(0, s.samp0);
-    glActiveTexture(s.atex);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, s.rfbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s.dfbo);
-    glViewport(s.vp[0], s.vp[1], s.vp[2], s.vp[3]);
-    glBlendFuncSeparate(s.bsrc, s.bdst, s.bsa, s.bda);
-    glBlendEquationSeparate(s.beq, s.beqa);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, s.unp);
-    glColorMask(s.cm[0], s.cm[1], s.cm[2], s.cm[3]);
-    setEnabled(GL_BLEND, s.blend);
-    setEnabled(GL_DEPTH_TEST, s.depth);
-    setEnabled(GL_CULL_FACE, s.cull);
-    setEnabled(GL_SCISSOR_TEST, s.scis);
-    setEnabled(GL_STENCIL_TEST, s.sten);
-    setEnabled(GL_RASTERIZER_DISCARD, s.rd);
-    setEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE, s.a2c);
-}
-
-static void doEffect(EGLDisplay dpy, EGLSurface surf) {
-    int n = __sync_add_and_fetch(&g_calls, 1);
-    EGLContext ctx = eglGetCurrentContext();
-    if (ctx == EGL_NO_CONTEXT) return;
-    if (eglGetCurrentSurface(EGL_DRAW) != surf) return;
-    EGLint w = 0, h = 0;
-    eglQuerySurface(dpy, surf, EGL_WIDTH, &w);
-    eglQuerySurface(dpy, surf, EGL_HEIGHT, &h);
-    if (w < 64 || h < 64) return;
-    const char *ver = (const char *)glGetString(GL_VERSION);
-    if (n <= 3) LOGI("swap #%d size=%dx%d ver=%s", n, w, h, ver ? ver : "?");
-    if (!ver || !strstr(ver, "OpenGL ES 3")) return;
-
-    Res *r = getRes(ctx);
-    if (!r) return;
-
-    pollConfig();
-    g_w = w; g_h = h;
-
-    GLS st;
-    while (glGetError() != GL_NO_ERROR) {}
-    saveState(st);
-
-    if (!r->ok && r->prog == 0 && r->uiProg == 0) {
-        initRes(*r);
-        LOGI("init resources ok=%d", (int)r->ok);
-    }
-    if (!r->ok) { restoreState(st); return; }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, w, h);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_RASTERIZER_DISCARD);
-    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glActiveTexture(GL_TEXTURE0);
-    glBindSampler(0, 0);
-
-    if (S.enabled > 0.5f) {
-        glBindTexture(GL_TEXTURE_2D, r->tex);
-        if (r->tw != w || r->th != h) {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
-            r->tw = w; r->th = h;
+static void buildUI(UI &u) {
+    float W = u.W, H = u.H, sc = u.sc;
+    if (!g_menu) {
+        if (S.icon > 0.5f) {
+            float is = H * 0.09f;
+            u.button(1, W * 0.30f, H * 0.02f, is * 1.3f, is, "FX", C_ICON, sc);
         }
-        while (glGetError() != GL_NO_ERROR) {}
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-        GLenum err = glGetError();
-        if (err == GL_NO_ERROR) {
-            glUseProgram(r->prog);
-            glUniform1i(r->uTex, 0);
-            glUniform2f(r->uPx, 1.0f / w, 1.0f / h);
-            glUniform1f(r->uSharpen, S.sharpen);
-            glUniform1f(r->uContrast, S.contrast);
-            glUniform1f(r->uSat, S.saturation);
-            glUniform1f(r->uVib, S.vibrance);
-            glUniform1f(r->uBright, S.brightness);
-            glUniform1f(r->uVig, S.vignette);
-            glUniform1f(r->uWarm, S.warm);
-            glUniform1f(r->uReal, S.realistic);
-            glUniform1f(r->uRealStr, S.realStr);
-            glUniform1f(r->uDlss, S.dlss5);
-            glUniform1f(r->uAA, S.aa);
-            glBindVertexArray(r->vao);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-        } else if (!g_copyErrLogged) {
-            g_copyErrLogged = 1;
-            LOGE("glCopyTexSubImage2D failed err=0x%x (effect skipped)", err);
+        return;
+    }
+    Panel p = panelGeom(W, H);
+    u.rect(p.px, p.py, p.pw, p.ph, C_PANEL);
+    u.text("2K27 FX MENU", p.px + p.tH * 0.3f, p.py + (p.tH - 8 * sc * 1.2f) / 2, sc * 1.2f, C_ACC);
+    u.button(2, p.px + p.pw - p.tH * 1.9f, p.py + p.tH * 0.12f, p.tH * 1.7f, p.tH * 0.76f, "CLOSE",
+             C_BTN, sc * 0.8f);
+
+    for (int i = 0; i < NITEMS; i++) {
+        int col = i / PER_COL, row = i % PER_COL;
+        float cx = p.px + col * p.colw, cy = p.areaY + row * p.rh, pad = p.rh * 0.11f;
+        Item &it = ITEMS[i];
+        u.text(it.name, cx + pad * 1.5f, cy + (p.rh - 8 * sc) / 2, sc, C_WHITE);
+        if (it.toggle) {
+            bool on = *it.p > 0.5f;
+            float bw = p.rh * 1.9f, bh = p.rh * 0.78f;
+            u.button(100 + i * 2, cx + p.colw - pad * 1.5f - bw, cy + (p.rh - bh) / 2, bw, bh,
+                     on ? "ON" : "OFF", on ? C_ON : C_OFF, sc);
+        } else {
+            float tx, tw;
+            trackGeom(i, W, H, sc, tx, tw);
+            float fr = (*it.p - it.mn) / (it.mx - it.mn);
+            if (fr < 0) fr = 0;
+            if (fr > 1) fr = 1;
+            float th = p.rh * 0.12f, kb = p.rh * 0.52f, my = cy + p.rh / 2;
+            u.rect(tx, my - th / 2, tw, th, C_TRACK);
+            u.rect(tx, my - th / 2, tw * fr, th, C_ACC);
+            u.rect(tx + tw * fr - kb * 0.35f, my - kb / 2, kb * 0.7f, kb, C_KNOB);
+            u.zone(400 + i, tx - kb, cy, tw + kb * 2, p.rh);
+            char vb[16];
+            snprintf(vb, sizeof vb, "%.2f", *it.p);
+            u.text(vb, cx + p.colw - pad * 1.5f - u.textW(vb, sc), cy + (p.rh - 8 * sc) / 2, sc,
+                   C_DIM);
         }
     }
+    float gap = p.pw * 0.015f, bw = (p.pw - gap * 5) / 4, bh = p.bH * 0.38f;
+    float y1 = p.py + p.ph - p.bH + p.bH * 0.08f, y2 = y1 + bh + p.bH * 0.08f;
+    int q = (int)(S.quality + 0.5f);
+    static const char *qn[3] = {"Q LOW", "Q MEDIUM", "Q HIGH"};
+    for (int k = 0; k < 3; k++)
+        u.button(310 + k, p.px + gap + (bw + gap) * k, y1, bw, bh, qn[k], q == k ? C_ON : C_BTN, sc);
+    bool en = S.enabled > 0.5f;
+    u.button(303, p.px + gap + (bw + gap) * 3, y1, bw, bh, en ? "FX ON" : "FX OFF",
+             en ? C_ON : C_OFF, sc);
+    static const char *pn[3] = {"NATURAL", "CINEMA", "VIVID"};
+    for (int k = 0; k < 3; k++)
+        u.button(300 + k, p.px + gap + (bw + gap) * k, y2, bw, bh, pn[k], C_BTN, sc);
+}
 
-    // overlay: icon + menu
-    if (S.icon > 0.5f || g_menu) {
-        std::vector<float> verts;
-        verts.reserve(6 * 8 * 800);
-        UI u;
-        u.v = &verts;
-        u.W = (float)w; u.H = (float)h; u.sc = uiScale((float)h);
-        buildUI(u);
-        if (!verts.empty()) {
-            glEnable(GL_BLEND);
-            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            glBlendEquation(GL_FUNC_ADD);
-            glUseProgram(r->uiProg);
-            glUniform2f(r->uScr, (float)w, (float)h);
-            glUniform1i(r->uFont, 0);
-            glBindTexture(GL_TEXTURE_2D, r->font);
-            glBindVertexArray(r->uiVao);
-            glBindBuffer(GL_ARRAY_BUFFER, r->uiVbo);
-            glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STREAM_DRAW);
-            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(verts.size() / 8));
-        }
+// ---------------------------------------------------------------- touch
+typedef int32_t (*GetActFn)(const void *);
+typedef float (*GetXYFn)(const void *, size_t);
+typedef float (*GetAxisFn)(const void *, int32_t, size_t);
+static GetActFn g_o_act = nullptr;
+static GetXYFn g_o_x = nullptr, g_o_y = nullptr, g_o_rawx = nullptr, g_o_rawy = nullptr;
+static GetAxisFn g_o_axis = nullptr;
+static const void *volatile g_ev = nullptr;
+static volatile int g_act = 0;
+static volatile float g_tx[8], g_ty[8];
+static volatile int g_hx = 0, g_hy = 0;
+static volatile int g_cnt[6];
+static volatile int g_touchCalls = 0;
+static volatile float g_maxX = 0, g_maxY = 0;
+static volatile double g_lastSample = 0;
+static volatile int g_drag = -1, g_dragPtr = 0;
+
+static void setSliderFromX(int i, float x) {
+    if (g_w <= 0 || i < 0 || i >= NITEMS) return;
+    float tx, tw;
+    trackGeom(i, (float)g_w, (float)g_h, uiScale((float)g_h), tx, tw);
+    float f = (x - tx) / tw;
+    if (f < 0) f = 0;
+    if (f > 1) f = 1;
+    Item &it = ITEMS[i];
+    float v = it.mn + f * (it.mx - it.mn);
+    v = roundf(v / it.st) * it.st;
+    if (v < it.mn) v = it.mn;
+    if (v > it.mx) v = it.mx;
+    *it.p = v;
+    markDirty();
+}
+
+static void handleDown(float x, float y, int ptr) {
+    static double lastTap = 0;
+    double t = nowSec();
+    if (g_w <= 0) return;
+    g_drag = -1;
+    UI u;
+    u.test = true;
+    u.tx = x; u.ty = y;
+    u.W = (float)g_w; u.H = (float)g_h; u.sc = uiScale(u.H);
+    buildUI(u);
+    if (!u.hit) return;
+    if (u.hit >= 400 && u.hit < 400 + NITEMS) {
+        g_drag = u.hit - 400; g_dragPtr = ptr;
+        setSliderFromX(g_drag, x);
+        return;
     }
-
-    restoreState(st);
+    if (t - lastTap < 0.15) return;
+    lastTap = t;
+    applyHit(u.hit);
 }
 
-// ---------------------------------------------------------------- hooks
-typedef EGLBoolean (*SwapFn)(EGLDisplay, EGLSurface);
-typedef EGLBoolean (*SwapDamageFn)(EGLDisplay, EGLSurface, EGLint *, EGLint);
-typedef void *(*GetProcFn)(const char *);
-
-static SwapFn g_o_swap = nullptr;
-static SwapDamageFn g_o_dmgK = nullptr, g_o_dmgE = nullptr;
-static GetProcFn g_o_getproc = nullptr;
-
-static EGLBoolean my_swap(EGLDisplay d, EGLSurface s) {
-    doEffect(d, s);
-    return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);
-}
-static EGLBoolean my_swap_dmgK(EGLDisplay d, EGLSurface s, EGLint *rects, EGLint n) {
-    doEffect(d, s);
-    if (g_o_dmgK) return g_o_dmgK(d, s, rects, n);
-    return my_swap(d, s) ;
-}
-static EGLBoolean my_swap_dmgE(EGLDisplay d, EGLSurface s, EGLint *rects, EGLint n) {
-    doEffect(d, s);
-    if (g_o_dmgE) return g_o_dmgE(d, s, rects, n);
-    return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);
-}
-static void *my_getproc(const char *name) {
-    void *f = g_o_getproc ? g_o_getproc(name) : nullptr;
-    if (!name || !f) return f;
-    if (!strcmp(name, "eglSwapBuffers")) { if (!g_o_swap) g_o_swap = (SwapFn)f; return (void *)my_swap; }
-    if (!strcmp(name, "eglSwapBuffersWithDamageKHR")) { if (!g_o_dmgK) g_o_dmgK = (SwapDamageFn)f; return (void *)my_swap_dmgK; }
-    if (!strcmp(name, "eglSwapBuffersWithDamageEXT")) { if (!g_o_dmgE) g_o_dmgE = (SwapDamageFn)f; return (void *)my_swap_dmgE; }
-    return f;
+static void onCoord(const void *ev, size_t i, bool isY, float v) {
+    if (i >= 8) return;
+    g_touchCalls++;
+    if (isY) { g_ty[i] = v; g_hy |= (1 << i); if (v > g_maxY) g_maxY = v; }
+    else { g_tx[i] = v; g_hx |= (1 << i); if (v > g_maxX) g_maxX = v; }
+    if (!(((g_hx & g_hy) >> i) & 1)) return;
+    g_hx &= ~(1 << i);
+    g_hy &= ~(1 << i);
+    double t = nowSec();
+    if (g_cnt[0] > 0) {
+        if (ev == g_ev) {
+            int a = g_act & 0xff, idx = (g_act >> 8) & 0xff;
+            if ((a == 0 && i == 0) || (a == 5 && (int)i == idx)) handleDown(g_tx[i], g_ty[i], (int)i);
+            else if (a == 2 && g_drag >= 0 && (int)i == g_dragPtr) setSliderFromX(g_drag, g_tx[i]);
+        }
+    } else {
+        if (t - g_lastSample > 0.12) handleDown(g_tx[i], g_ty[i], (int)i);
+        else if (g_drag >= 0 && (int)i == g_dragPtr) setSliderFromX(g_drag, g_tx[i]);
+    }
+    g_lastSample = t;
 }
 
-static void *installThread(void *) {
-    loadConfig();
-    LOGI("installThread: cfg loaded (enabled=%.0f realistic=%.0f dlss5=%.0f)", S.enabled,
-         S.realistic, S.dlss5);
-    xhook_register(".*\\.so$", "eglSwapBuffers", (void *)my_swap, (void **)&g_o_swap);
-    xhook_register(".*\\.so$", "eglSwapBuffersWithDamageKHR", (void *)my_swap_dmgK, (void **)&g_o_dmgK);
-    xhook_register(".*\\.so$", "eglSwapBuffersWithDamageEXT", (void *)my_swap_dmgE, (void **)&g_o_dmgE);
-    xhook_register(".*\\.so$", "eglGetProcAddress", (void *)my_getproc, (void **)&g_o_getproc);
-    xhook_register(".*\\.so$", "AMotionEvent_getAction", (void *)my_getAction, (void **)&g_o_act);
-    xhook_register(".*\\.so$", "AMotionEvent_getX", (void *)my_getX, (void **)&g_o_x);
-    xhook_register(".*\\.so$", "AMotionEvent_getY", (void *)my_getY, (void **)&g_o_y);
-    xhook_ignore(".*libreshadenba.*", NULL);
-    xhook_ignore("^/system/.*", NULL);
-    xhook_ignore("^/system_ext/.*", NULL);
-    xhook_ignore("^/vendor/.*", NULL);
-    xhook_ignore("^/product/.*", NULL);
-    xhook_ignore("^/apex/.*", NULL);
-    for (int i = 0; i < 240; i++) {
-        xhook_refresh(0);
-        if (i == 5 || i == 40 || i == 120 || i == 239)
-            LOGI("hook check #%d: swaps=%d touchCalls=%d maxTouch=%.0fx%.0f surface=%dx%d", i,
-                 g_calls, g_touchCalls, g_maxX, g_maxY, g_w, g_h);
-        usleep(500000);
+static int32_t my_getAction(const void *ev) {
+    int32_t a = g_o_act ? g_o_act(ev) : 0;
+    g_cnt[0]++;
+    g_ev = ev; g_act = a;
+    int m = a & 0xff;
+    if (m == 0 || m == 1 || m == 3) g_drag = -1;
+    if (m == 6 && ((a >> 8) & 0xff) == g_dragPtr) g_drag = -1;
+    return a;
+}
+static float my_getX(const void *ev, size_t i) {
+    float v = g_o_x ? g_o_x(ev, i) : 0;
+    g_cnt[1]++;
+    onCoord(ev, i, false, v);
+    return v;
+}
+static float my_getY(const void *ev, size_t i) {
+    float v = g_o_y ? g_o_y(ev, i) : 0;
+    g_cnt[2]++;
+    onCoord(ev, i, true, v);
+    return v;
+}
+static float my_getRawX(const void *ev, size_t i) {
+    float v = g_o_rawx ? g_o_rawx(ev, i) : 0;
+    g_cnt[4]++;
+    onCoord(ev, i, false, v);
+    return v;
+}
+static float my_getRawY(const void *ev, size_t i) {
+    float v = g_o_rawy ? g_o_rawy(ev, i) : 0;
+    g_cnt[5]++;
+    onCoord(ev, i, true, v);
+    return v;
+}
+static float my_getAxis(const void *ev, int32_t axis, size_t i) {
+    float v = g_o_axis ? g_o_axis(ev, axis, i) : 0;
+    g_cnt[3]++;
+    if (axis == 0) onCoord(ev, i, false, v);
+    else if (axis == 1) onCoord(ev, i, true, v);
+    return v;
+}
+
+static void *touchLogThread(void *) {
+    int marks[3] = {30, 90, 180};
+    int last = 0;
+    for (int k = 0; k < 3; k++) {
+        sleep(marks[k] - last);
+        last = marks[k];
+        LOGI("touch cnt: act=%d x=%d y=%d axis=%d rawx=%d rawy=%d maxTouch=%.0fx%.0f",
+             g_cnt[0], g_cnt[1], g_cnt[2], g_cnt[3], g_cnt[4], g_cnt[5], g_maxX, g_maxY);
     }
     return nullptr;
 }
 
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *, void *) {
-    LOGI("JNI_OnLoad: libreshadenba v2 loaded");
+__attribute__((constructor)) static void touchInit() {
+    xhook_register(".*\\.so$", "AMotionEvent_getAxisValue", (void *)my_getAxis, (void **)&g_o_axis);
+    xhook_register(".*\\.so$", "AMotionEvent_getRawX", (void *)my_getRawX, (void **)&g_o_rawx);
+    xhook_register(".*\\.so$", "AMotionEvent_getRawY", (void *)my_getRawY, (void **)&g_o_rawy);
     pthread_t t;
-    pthread_create(&t, nullptr, installThread, nullptr);
+    pthread_create(&t, nullptr, touchLogThread, nullptr);
     pthread_detach(t);
-    return JNI_VERSION_1_6;
 }
+
+#include "reshade_c.inc"

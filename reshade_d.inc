@@ -1,0 +1,214 @@
+// reshade_d.inc - bahagi 4 (per-frame effect, hooks, JNI). Huwag i-compile mag-isa.
+
+static volatile int g_calls = 0;
+static volatile int g_copyErrLogged = 0;
+
+static void doEffect(EGLDisplay dpy, EGLSurface surf) {
+    int n = __sync_add_and_fetch(&g_calls, 1);
+    EGLContext ctx = eglGetCurrentContext();
+    if (ctx == EGL_NO_CONTEXT) return;
+    if (eglGetCurrentSurface(EGL_DRAW) != surf) return;
+    EGLint w = 0, h = 0;
+    eglQuerySurface(dpy, surf, EGL_WIDTH, &w);
+    eglQuerySurface(dpy, surf, EGL_HEIGHT, &h);
+    if (w < 64 || h < 64) return;
+    const char *ver = (const char *)glGetString(GL_VERSION);
+    if (n <= 3) LOGI("swap #%d size=%dx%d ver=%s", n, w, h, ver ? ver : "?");
+    if (!ver || !strstr(ver, "OpenGL ES 3")) return;
+
+    Res *r = getRes(ctx);
+    if (!r) return;
+
+    pollConfig();
+    g_w = w; g_h = h;
+
+    GLS st;
+    while (glGetError() != GL_NO_ERROR) {}
+    saveState(st);
+
+    if (!r->ok && r->prog == 0 && r->uiProg == 0) {
+        initRes(*r);
+        LOGI("init resources ok=%d bloomBad=%d", (int)r->ok, (int)g_bloomBad);
+    }
+    if (!r->ok) { restoreState(st); return; }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, w, h);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_RASTERIZER_DISCARD);
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    for (int u = 2; u >= 0; u--) {
+        glActiveTexture(GL_TEXTURE0 + u);
+        glBindSampler(u, 0);
+    }
+
+    int q = (int)(S.quality + 0.5f);
+    if (q < 0) q = 0;
+    if (q > 2) q = 2;
+
+    if (S.enabled > 0.5f) {
+        glBindTexture(GL_TEXTURE_2D, r->tex);
+        if (r->tw != w || r->th != h) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+            r->tw = w; r->th = h;
+        }
+        while (glGetError() != GL_NO_ERROR) {}
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+        GLenum err = glGetError();
+        if (err == GL_NO_ERROR) {
+            bool bloomOn = S.bloom > 0.01f && runBloom(r, w, h, q);
+            bool motionOn = S.motion > 0.01f;
+            if (motionOn && (r->hw != w || r->hh != h)) {
+                glActiveTexture(GL_TEXTURE2);
+                glBindTexture(GL_TEXTURE_2D, r->hist);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+                r->hw = w; r->hh = h;
+                r->hasHist = false;
+                glActiveTexture(GL_TEXTURE0);
+            }
+            if (!motionOn) r->hasHist = false;
+
+            glUseProgram(r->prog);
+            glUniform1i(r->loc[U_TEX], 0);
+            glUniform1i(r->loc[U_BLOOMTEX], 1);
+            glUniform1i(r->loc[U_HIST], 2);
+            glUniform2f(r->loc[U_PX], 1.0f / w, 1.0f / h);
+            glUniform1f(r->loc[U_SHARPEN], S.sharpen);
+            glUniform1f(r->loc[U_CONTRAST], S.contrast);
+            glUniform1f(r->loc[U_SAT], S.saturation);
+            glUniform1f(r->loc[U_VIB], S.vibrance);
+            glUniform1f(r->loc[U_BRIGHT], S.brightness);
+            glUniform1f(r->loc[U_VIG], S.vignette);
+            glUniform1f(r->loc[U_WARM], S.warm);
+            glUniform1f(r->loc[U_REAL], S.realistic);
+            glUniform1f(r->loc[U_REALSTR], S.realStr);
+            glUniform1f(r->loc[U_DLSS], S.dlss5);
+            glUniform1f(r->loc[U_AA], S.aa);
+            glUniform1f(r->loc[U_BLOOM], bloomOn ? S.bloom : 0.f);
+            glUniform1f(r->loc[U_DOF], S.dof);
+            glUniform1f(r->loc[U_FOCUS], S.dofFocus);
+            glUniform1f(r->loc[U_HAZE], S.haze);
+            glUniform1f(r->loc[U_MOTION], motionOn ? S.motion : 0.f);
+            glUniform1f(r->loc[U_HASHIST], r->hasHist ? 1.f : 0.f);
+            glUniform1f(r->loc[U_Q], (float)q);
+
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, r->bt[0]);
+            glActiveTexture(GL_TEXTURE2);
+            glBindTexture(GL_TEXTURE_2D, r->hist);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, r->tex);
+            glBindVertexArray(r->vao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+
+            if (motionOn) {
+                glActiveTexture(GL_TEXTURE2);
+                while (glGetError() != GL_NO_ERROR) {}
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+                r->hasHist = (glGetError() == GL_NO_ERROR);
+                glActiveTexture(GL_TEXTURE0);
+            }
+        } else if (!g_copyErrLogged) {
+            g_copyErrLogged = 1;
+            LOGE("glCopyTexSubImage2D failed err=0x%x (effect skipped)", err);
+        }
+    }
+
+    // overlay: icon + menu
+    if (S.icon > 0.5f || g_menu) {
+        std::vector<float> verts;
+        verts.reserve(6 * 8 * 1200);
+        UI u;
+        u.v = &verts;
+        u.W = (float)w; u.H = (float)h; u.sc = uiScale((float)h);
+        buildUI(u);
+        if (!verts.empty()) {
+            glActiveTexture(GL_TEXTURE0);
+            glEnable(GL_BLEND);
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glBlendEquation(GL_FUNC_ADD);
+            glUseProgram(r->uiProg);
+            glUniform2f(r->uScr, (float)w, (float)h);
+            glUniform1i(r->uFont, 0);
+            glBindTexture(GL_TEXTURE_2D, r->font);
+            glBindVertexArray(r->uiVao);
+            glBindBuffer(GL_ARRAY_BUFFER, r->uiVbo);
+            glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STREAM_DRAW);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(verts.size() / 8));
+        }
+    }
+
+    restoreState(st);
+}
+
+// ---------------------------------------------------------------- hooks
+typedef EGLBoolean (*SwapFn)(EGLDisplay, EGLSurface);
+typedef EGLBoolean (*SwapDamageFn)(EGLDisplay, EGLSurface, EGLint *, EGLint);
+typedef void *(*GetProcFn)(const char *);
+
+static SwapFn g_o_swap = nullptr;
+static SwapDamageFn g_o_dmgK = nullptr, g_o_dmgE = nullptr;
+static GetProcFn g_o_getproc = nullptr;
+
+static EGLBoolean my_swap(EGLDisplay d, EGLSurface s) {
+    doEffect(d, s);
+    return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);
+}
+static EGLBoolean my_swap_dmgK(EGLDisplay d, EGLSurface s, EGLint *rects, EGLint n) {
+    doEffect(d, s);
+    if (g_o_dmgK) return g_o_dmgK(d, s, rects, n);
+    return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);
+}
+static EGLBoolean my_swap_dmgE(EGLDisplay d, EGLSurface s, EGLint *rects, EGLint n) {
+    doEffect(d, s);
+    if (g_o_dmgE) return g_o_dmgE(d, s, rects, n);
+    return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);
+}
+static void *my_getproc(const char *name) {
+    void *f = g_o_getproc ? g_o_getproc(name) : nullptr;
+    if (!name || !f) return f;
+    if (!strcmp(name, "eglSwapBuffers")) { if (!g_o_swap) g_o_swap = (SwapFn)f; return (void *)my_swap; }
+    if (!strcmp(name, "eglSwapBuffersWithDamageKHR")) { if (!g_o_dmgK) g_o_dmgK = (SwapDamageFn)f; return (void *)my_swap_dmgK; }
+    if (!strcmp(name, "eglSwapBuffersWithDamageEXT")) { if (!g_o_dmgE) g_o_dmgE = (SwapDamageFn)f; return (void *)my_swap_dmgE; }
+    return f;
+}
+
+static void *installThread(void *) {
+    loadConfig();
+    LOGI("v3 installThread: cfg loaded (quality=%.0f bloom=%.2f dof=%.2f motion=%.2f haze=%.2f)",
+         S.quality, S.bloom, S.dof, S.motion, S.haze);
+    xhook_register(".*\\.so$", "eglSwapBuffers", (void *)my_swap, (void **)&g_o_swap);
+    xhook_register(".*\\.so$", "eglSwapBuffersWithDamageKHR", (void *)my_swap_dmgK, (void **)&g_o_dmgK);
+    xhook_register(".*\\.so$", "eglSwapBuffersWithDamageEXT", (void *)my_swap_dmgE, (void **)&g_o_dmgE);
+    xhook_register(".*\\.so$", "eglGetProcAddress", (void *)my_getproc, (void **)&g_o_getproc);
+    xhook_register(".*\\.so$", "AMotionEvent_getAction", (void *)my_getAction, (void **)&g_o_act);
+    xhook_register(".*\\.so$", "AMotionEvent_getX", (void *)my_getX, (void **)&g_o_x);
+    xhook_register(".*\\.so$", "AMotionEvent_getY", (void *)my_getY, (void **)&g_o_y);
+    xhook_ignore(".*libreshadenba.*", NULL);
+    xhook_ignore("^/system/.*", NULL);
+    xhook_ignore("^/system_ext/.*", NULL);
+    xhook_ignore("^/vendor/.*", NULL);
+    xhook_ignore("^/product/.*", NULL);
+    xhook_ignore("^/apex/.*", NULL);
+    for (int i = 0; i < 240; i++) {
+        xhook_refresh(0);
+        if (i == 5 || i == 40 || i == 120 || i == 239)
+            LOGI("hook check #%d: swaps=%d touchCalls=%d maxTouch=%.0fx%.0f surface=%dx%d", i,
+                 g_calls, g_touchCalls, g_maxX, g_maxY, g_w, g_h);
+        usleep(500000);
+    }
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *, void *) {
+    LOGI("JNI_OnLoad: libreshadenba v3 loaded");
+    pthread_t t;
+    pthread_create(&t, nullptr, installThread, nullptr);
+    pthread_detach(t);
+    return JNI_VERSION_1_6;
+}

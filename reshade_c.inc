@@ -12,13 +12,15 @@ static const char *FS_BODY =
     "uniform sampler2D uTex,uBloomTex,uHist;\n"
     "uniform vec2 uPx;\n"
     "uniform float uSharpen,uContrast,uSat,uVib,uBright,uVig,uWarm,uRealStr,uAA;\n"
-    "uniform float uBloom,uDof,uFocus,uHaze,uMotion,uHasHist;\n"
+    "uniform float uBloom,uDof,uFocus,uHaze,uMotion,uHasHist,uRefl;\n"
     "in vec2 vUV; out vec4 o;\n"
     "const vec2 P[12]=vec2[12](vec2(1.,0.),vec2(-1.,0.),vec2(0.,1.),vec2(0.,-1.),\n"
     " vec2(.7,.7),vec2(-.7,.7),vec2(.7,-.7),vec2(-.7,-.7),vec2(.4,.9),vec2(-.4,-.9),\n"
     " vec2(.9,-.4),vec2(-.9,.4));\n"
     "float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\n"
     "vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}\n"
+    "float floorMask(vec3 c){ float l=luma(c); float cr=(c.r-l)*.713, cb=(c.b-l)*.564;\n"
+    " return smoothstep(.40,.55,l)*smoothstep(.02,.06,cr)*(1.-smoothstep(-.03,-.005,cb)); }\n"
     "void main(){\n"
     " vec3 c0=texture(uTex,vUV).rgb;\n"
     " vec3 c=c0;\n"
@@ -50,6 +52,23 @@ static const char *FS_BODY =
     "#endif\n"
     "#ifdef F_BLOOM\n"
     " c+=texture(uBloomTex,vUV).rgb*uBloom*1.5;\n"
+    "#endif\n"
+    "#ifdef F_REFL\n"
+    " float fm=floorMask(c0)*(1.-smoothstep(.45,.85,vUV.y));\n"
+    " if(fm>.02){\n"
+    "  float lb=luma(c0);\n"
+    "  for(int k=1;k<=STEPS;k++){\n"
+    "   float dy=float(k)*(.18/float(STEPS));\n"
+    "   vec3 sp=texture(uTex,vec2(vUV.x,vUV.y+dy)).rgb;\n"
+    "   if(abs(luma(sp)-lb)>.2||length(sp-c0)>.35){\n"
+    "    vec2 ru=vec2(vUV.x,vUV.y+2.*dy);\n"
+    "    vec3 rc=(texture(uTex,ru).rgb*2.+texture(uTex,ru+vec2(uPx.x*3.,0.)).rgb+texture(uTex,ru-vec2(uPx.x*3.,0.)).rgb)*.25;\n"
+    "    float fade=1.-float(k)/float(STEPS+1);\n"
+    "    c=mix(c,rc*.9+c0*.1,uRefl*fm*fade*.5);\n"
+    "    break;\n"
+    "   }\n"
+    "  }\n"
+    " }\n"
     "#endif\n"
     "#ifdef F_REAL\n"
     " float rs=clamp(uRealStr,0.,1.);\n"
@@ -157,10 +176,10 @@ static GLuint makeProg(const char *vs, const char *fs) {
 
 enum { U_TEX, U_BLOOMTEX, U_HIST, U_PX, U_SHARPEN, U_CONTRAST, U_SAT, U_VIB, U_BRIGHT, U_VIG,
        U_WARM, U_REAL, U_REALSTR, U_DLSS, U_AA, U_BLOOM, U_DOF, U_FOCUS, U_HAZE, U_MOTION,
-       U_HASHIST, U_Q, NU };
+       U_HASHIST, U_Q, U_REFL, NU };
 static const char *UN[NU] = {"uTex", "uBloomTex", "uHist", "uPx", "uSharpen", "uContrast", "uSat",
     "uVib", "uBright", "uVig", "uWarm", "uReal", "uRealStr", "uDlss", "uAA", "uBloom", "uDof",
-    "uFocus", "uHaze", "uMotion", "uHasHist", "uQ"};
+    "uFocus", "uHaze", "uMotion", "uHasHist", "uQ", "uRefl"};
 
 struct Res {
     EGLContext ctx = EGL_NO_CONTEXT;
@@ -244,6 +263,7 @@ static unsigned makeKey(int q, bool bloomOn, bool motionOn) {
     if (S.vignette > 0.005f) k |= 1u << 8;
     if (bloomOn) k |= 1u << 9;
     if (motionOn) k |= 1u << 10;
+    if (S.refl > 0.01f) k |= 1u << 11;
     return k;
 }
 
@@ -259,6 +279,7 @@ static void buildVariant(Res &r, unsigned key) {
     if (key & (1u << 8)) d += "#define F_VIG\n";
     if (key & (1u << 9)) d += "#define F_BLOOM\n";
     if (key & (1u << 10)) d += "#define F_MOTION\n";
+    if (key & (1u << 11)) { d += "#define F_REFL\n#define STEPS "; d += (q == 0 ? "6" : (q == 1 ? "10" : "16")); d += "\n"; }
     std::string src = std::string("#version 300 es\n") + d + FS_BODY;
     if (r.prog) glDeleteProgram(r.prog);
     r.prog = makeProg(VS_FULL, src.c_str());

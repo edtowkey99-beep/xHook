@@ -107,6 +107,7 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
                 glUniform1f(r->loc[U_DOF], S.dof);
                 glUniform1f(r->loc[U_FOCUS], S.dofFocus);
                 glUniform1f(r->loc[U_HAZE], S.haze);
+                glUniform1f(r->loc[U_REFL], S.refl);
                 if (bloomOn) {
                     glUniform1i(r->loc[U_BLOOMTEX], 1);
                     glUniform1f(r->loc[U_BLOOM], S.bloom);

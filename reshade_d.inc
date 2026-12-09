@@ -108,6 +108,16 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
                 glUniform1f(r->loc[U_FOCUS], S.dofFocus);
                 glUniform1f(r->loc[U_HAZE], S.haze);
                 glUniform1f(r->loc[U_REFL], S.refl);
+                glUniform1f(r->loc[U_SKIN], S.skin);
+                glUniform1f(r->loc[U_SKINSM], S.skinSm);
+                glUniform1f(r->loc[U_SWEAT], S.sweat);
+                glUniform1f(r->loc[U_TECH], S.tech);
+                glUniform1f(r->loc[U_CURVE], S.curve);
+                glUniform1f(r->loc[U_GAMMA], S.gamma);
+                glUniform1f(r->loc[U_LIFT], S.lift);
+                glUniform1f(r->loc[U_GAIN], S.gain);
+                glUniform1f(r->loc[U_BLACK], S.black);
+                glUniform1f(r->loc[U_WHITE], S.white);
                 if (bloomOn) {
                     glUniform1i(r->loc[U_BLOOMTEX], 1);
                     glUniform1f(r->loc[U_BLOOM], S.bloom);

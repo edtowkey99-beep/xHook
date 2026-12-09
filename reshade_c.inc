@@ -6,13 +6,13 @@ static const char *VS_FULL =
     "void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));\n"
     " vUV=p; gl_Position=vec4(p*2.-1.,0.,1.); }\n";
 
-static const char *FS_FX =
-    "#version 300 es\n"
+// ang main shader ay binubuo ayon sa mga effect na naka-on (F_* defines)
+static const char *FS_BODY =
     "precision highp float;\n"
     "uniform sampler2D uTex,uBloomTex,uHist;\n"
     "uniform vec2 uPx;\n"
-    "uniform float uSharpen,uContrast,uSat,uVib,uBright,uVig,uWarm,uReal,uRealStr,uDlss,uAA;\n"
-    "uniform float uBloom,uDof,uFocus,uHaze,uMotion,uHasHist,uQ;\n"
+    "uniform float uSharpen,uContrast,uSat,uVib,uBright,uVig,uWarm,uRealStr,uAA;\n"
+    "uniform float uBloom,uDof,uFocus,uHaze,uMotion,uHasHist;\n"
     "in vec2 vUV; out vec4 o;\n"
     "const vec2 P[12]=vec2[12](vec2(1.,0.),vec2(-1.,0.),vec2(0.,1.),vec2(0.,-1.),\n"
     " vec2(.7,.7),vec2(-.7,.7),vec2(.7,-.7),vec2(-.7,-.7),vec2(.4,.9),vec2(-.4,-.9),\n"
@@ -23,45 +23,60 @@ static const char *FS_FX =
     " vec3 c0=texture(uTex,vUV).rgb;\n"
     " vec3 c=c0;\n"
     " float coc=0.;\n"
-    " if(uDof>.001){\n"
-    "  coc=uDof*smoothstep(0.,.55,abs(vUV.y-uFocus));\n"
-    "  int taps=uQ<.5?4:(uQ<1.5?8:12);\n"
-    "  vec3 acc=c0; float rad=coc*9.;\n"
-    "  for(int k=0;k<12;k++){ if(k>=taps) break; acc+=texture(uTex,vUV+P[k]*uPx*rad).rgb; }\n"
-    "  c=acc/float(taps+1);\n"
-    " }\n"
+    "#ifdef F_DOF\n"
+    " coc=uDof*smoothstep(0.,.55,abs(vUV.y-uFocus));\n"
+    " vec3 acc=c0; float rad=coc*9.;\n"
+    " for(int k=0;k<TAPS;k++) acc+=texture(uTex,vUV+P[k]*uPx*rad).rgb;\n"
+    " c=acc/float(TAPS+1);\n"
+    "#endif\n"
+    "#ifdef F_NEIGH\n"
+    " float amt=uSharpen;\n"
+    "#ifdef F_LOWNB\n"
+    " vec3 nb=(texture(uTex,vUV+uPx*.5).rgb+texture(uTex,vUV-uPx*.5).rgb)*.5;\n"
+    "#else\n"
     " vec3 n=texture(uTex,vUV+vec2(0.,uPx.y)).rgb;\n"
     " vec3 s=texture(uTex,vUV-vec2(0.,uPx.y)).rgb;\n"
     " vec3 e=texture(uTex,vUV+vec2(uPx.x,0.)).rgb;\n"
     " vec3 w=texture(uTex,vUV-vec2(uPx.x,0.)).rgb;\n"
     " vec3 nb=(n+s+e+w)*.25;\n"
+    "#ifdef F_DLSS\n"
     " float edge=abs(luma(n)-luma(s))+abs(luma(e)-luma(w));\n"
-    " float amt=uSharpen;\n"
-    " if(uDlss>.5){\n"
-    "  vec3 bl=(c0*2.+n+s+e+w)/6.;\n"
-    "  c=mix(c,bl,smoothstep(.08,.35,edge)*uAA*.6);\n"
-    "  amt=uSharpen*1.3*(1.-smoothstep(.25,.7,edge));\n"
-    " }\n"
+    " vec3 bl=(c0*2.+n+s+e+w)/6.;\n"
+    " c=mix(c,bl,smoothstep(.08,.35,edge)*uAA*.6);\n"
+    " amt=uSharpen*1.3*(1.-smoothstep(.25,.7,edge));\n"
+    "#endif\n"
+    "#endif\n"
     " c+=(c0-nb)*amt*(1.-clamp(coc*2.,0.,1.));\n"
-    " if(uBloom>.001) c+=texture(uBloomTex,vUV).rgb*uBloom*1.5;\n"
-    " if(uReal>.5){\n"
-    "  float rs=clamp(uRealStr,0.,1.);\n"
-    "  c=mix(c,aces(c*1.1),.6*rs);\n"
-    "  float l0=luma(c);\n"
-    "  c+=(vec3(-.02,.01,.03)*(1.-l0)+vec3(.03,.01,-.02)*l0)*rs;\n"
-    " }\n"
+    "#endif\n"
+    "#ifdef F_BLOOM\n"
+    " c+=texture(uBloomTex,vUV).rgb*uBloom*1.5;\n"
+    "#endif\n"
+    "#ifdef F_REAL\n"
+    " float rs=clamp(uRealStr,0.,1.);\n"
+    " c=mix(c,aces(c*1.1),.6*rs);\n"
+    " float l0=luma(c);\n"
+    " c+=(vec3(-.02,.01,.03)*(1.-l0)+vec3(.03,.01,-.02)*l0)*rs;\n"
+    "#endif\n"
+    "#ifdef F_WARM\n"
     " c.r*=1.+.10*uWarm; c.g*=1.+.02*uWarm; c.b*=1.-.12*uWarm;\n"
+    "#endif\n"
     " c=(c-.5)*uContrast+.5+uBright;\n"
     " float l=luma(c);\n"
     " c=mix(vec3(l),c,uSat);\n"
     " float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));\n"
     " c=mix(vec3(l),c,1.+uVib*(1.-(mx-mn)));\n"
-    " if(uHaze>.001){ float d=.25+.75*smoothstep(.3,1.,vUV.y);\n"
-    "  c=mix(c,vec3(.66,.70,.78),uHaze*d*.55); }\n"
+    "#ifdef F_HAZE\n"
+    " float d=.25+.75*smoothstep(.3,1.,vUV.y);\n"
+    " c=mix(c,vec3(.66,.70,.78),uHaze*d*.55);\n"
+    "#endif\n"
+    "#ifdef F_VIG\n"
     " float dv=length(vUV-.5)*1.4142;\n"
     " c*=1.-uVig*smoothstep(.35,1.,dv);\n"
+    "#endif\n"
     " c=clamp(c,0.,1.);\n"
-    " if(uMotion>.001&&uHasHist>.5) c=mix(c,texture(uHist,vUV).rgb,uMotion*.6);\n"
+    "#ifdef F_MOTION\n"
+    " if(uHasHist>.5) c=mix(c,texture(uHist,vUV).rgb,uMotion*.6);\n"
+    "#endif\n"
     " o=vec4(c,1.);\n"
     "}\n";
 
@@ -103,6 +118,8 @@ static const char *FS_UI =
     "precision mediump float;\n"
     "uniform sampler2D uFont; in vec2 vUV; in vec4 vCol; out vec4 o;\n"
     "void main(){ float t=texture(uFont,vUV).r; o=vec4(vCol.rgb,vCol.a*t); }\n";
+
+#include <string>
 
 static GLuint compile(GLenum type, const char *src) {
     GLuint s = glCreateShader(type);
@@ -147,7 +164,8 @@ static const char *UN[NU] = {"uTex", "uBloomTex", "uHist", "uPx", "uSharpen", "u
 
 struct Res {
     EGLContext ctx = EGL_NO_CONTEXT;
-    bool ok = false, hasHist = false;
+    bool ok = false, hasHist = false, inited = false;
+    unsigned key = 0xFFFFFFFFu;
     GLuint prog = 0, pBright = 0, pBlur = 0, uiProg = 0;
     GLuint vao = 0, uiVao = 0, uiVbo = 0, tex = 0, hist = 0, font = 0;
     GLuint bt[2] = {0, 0}, fbo[2] = {0, 0};
@@ -167,13 +185,13 @@ static void texParams(GLuint t, GLint filter) {
 }
 
 static void initRes(Res &r) {
-    r.prog = makeProg(VS_FULL, FS_FX);
     r.pBright = makeProg(VS_FULL, FS_BRIGHT);
     r.pBlur = makeProg(VS_FULL, FS_BLUR);
     r.uiProg = makeProg(VS_UI, FS_UI);
-    if (!r.prog || !r.uiProg) { r.ok = false; return; }
+    r.inited = true;
+    if (!r.uiProg) { r.ok = false; return; }
     if (!r.pBright || !r.pBlur) g_bloomBad = 1;
-    for (int i = 0; i < NU; i++) r.loc[i] = glGetUniformLocation(r.prog, UN[i]);
+    for (int i = 0; i < NU; i++) r.loc[i] = -1;
     r.uScr = glGetUniformLocation(r.uiProg, "uScr");
     r.uFont = glGetUniformLocation(r.uiProg, "uFont");
     if (r.pBright) r.uStep = glGetUniformLocation(r.pBright, "uStep");
@@ -212,6 +230,41 @@ static void initRes(Res &r) {
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 32, (void *)16);
     r.ok = true;
+}
+
+// bumuo ng shader na may mga effect lang na naka-on
+static unsigned makeKey(int q, bool bloomOn, bool motionOn) {
+    unsigned k = (unsigned)(q & 3);
+    if (S.dof > 0.01f) k |= 1u << 2;
+    if (S.sharpen > 0.01f || S.dlss5 > 0.5f) k |= 1u << 3;
+    if (S.dlss5 > 0.5f && q >= 1) k |= 1u << 4;
+    if (S.realistic > 0.5f) k |= 1u << 5;
+    if (fabsf(S.warm) > 0.005f) k |= 1u << 6;
+    if (S.haze > 0.01f) k |= 1u << 7;
+    if (S.vignette > 0.005f) k |= 1u << 8;
+    if (bloomOn) k |= 1u << 9;
+    if (motionOn) k |= 1u << 10;
+    return k;
+}
+
+static void buildVariant(Res &r, unsigned key) {
+    int q = (int)(key & 3);
+    std::string d;
+    if (key & (1u << 2)) { d += "#define F_DOF\n#define TAPS "; d += (q == 0 ? "4" : (q == 1 ? "8" : "12")); d += "\n"; }
+    if (key & (1u << 3)) { d += "#define F_NEIGH\n"; if (q == 0) d += "#define F_LOWNB\n"; }
+    if (key & (1u << 4)) d += "#define F_DLSS\n";
+    if (key & (1u << 5)) d += "#define F_REAL\n";
+    if (key & (1u << 6)) d += "#define F_WARM\n";
+    if (key & (1u << 7)) d += "#define F_HAZE\n";
+    if (key & (1u << 8)) d += "#define F_VIG\n";
+    if (key & (1u << 9)) d += "#define F_BLOOM\n";
+    if (key & (1u << 10)) d += "#define F_MOTION\n";
+    std::string src = std::string("#version 300 es\n") + d + FS_BODY;
+    if (r.prog) glDeleteProgram(r.prog);
+    r.prog = makeProg(VS_FULL, src.c_str());
+    r.key = key;
+    for (int i = 0; i < NU; i++) r.loc[i] = r.prog ? glGetUniformLocation(r.prog, UN[i]) : -1;
+    LOGI("shader variant key=0x%x ok=%d", key, (int)(r.prog != 0));
 }
 
 static Res *getRes(EGLContext ctx) {

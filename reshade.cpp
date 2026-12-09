@@ -49,6 +49,8 @@ struct Settings {
     float brightness = 0, vignette = 0.10f, warm = 0;
     float realistic = 0, realStr = 1.0f, dlss5 = 0, aa = 0.7f;
     float bloom = 0, dof = 0, dofFocus = 0.5f, motion = 0, haze = 0, refl = 0;
+    float skin = 0, skinSm = 0, sweat = 0, tech = 0, curve = 0, gamma = 1, lift = 0, gain = 1;
+    float black = 0, white = 1, fxaa = 0, skinView = 0;
 };
 static Settings S;
 
@@ -60,7 +62,10 @@ static Key KEYS[] = {
     {"warm", &S.warm}, {"realistic", &S.realistic}, {"realistic_strength", &S.realStr},
     {"dlss5", &S.dlss5}, {"dlss5_aa", &S.aa}, {"bloom", &S.bloom}, {"dof", &S.dof},
     {"dof_focus", &S.dofFocus}, {"motion_blur", &S.motion}, {"haze", &S.haze},
-    {"floor_reflection", &S.refl},
+    {"floor_reflection", &S.refl}, {"skin_tone", &S.skin}, {"skin_smooth", &S.skinSm},
+    {"sweat", &S.sweat}, {"technicolor", &S.tech}, {"curves", &S.curve}, {"gamma", &S.gamma},
+    {"shadows", &S.lift}, {"highlights", &S.gain}, {"black_point", &S.black},
+    {"white_point", &S.white}, {"fxaa", &S.fxaa}, {"skin_view", &S.skinView},
 };
 static const int NKEYS = sizeof(KEYS) / sizeof(KEYS[0]);
 
@@ -136,9 +141,26 @@ static Item ITEMS[] = {
     {"BRIGHTNESS", &S.brightness, -0.2f, 0.2f, 0.01f, 0},
     {"VIGNETTE", &S.vignette, 0, 1, 0.05f, 0},
     {"DOF FOCUS", &S.dofFocus, 0, 1, 0.05f, 0},
+    // pahina 2
+    {"SKIN TONE", &S.skin, 0, 1, 0.05f, 0},
+    {"SKIN SMOOTH", &S.skinSm, 0, 1, 0.05f, 0},
+    {"SWEAT", &S.sweat, 0, 1, 0.05f, 0},
+    {"TECHNICOLOR", &S.tech, 0, 1, 0.05f, 0},
+    {"CURVES", &S.curve, 0, 1, 0.05f, 0},
+    {"GAMMA", &S.gamma, 0.6f, 1.6f, 0.02f, 0},
+    {"SHADOWS", &S.lift, -0.1f, 0.1f, 0.01f, 0},
+    {"HIGHLIGHTS", &S.gain, 0.8f, 1.3f, 0.02f, 0},
+    {"BLACK POINT", &S.black, 0, 0.15f, 0.01f, 0},
+    {"WHITE POINT", &S.white, 0.85f, 1, 0.01f, 0},
+    {"FXAA", &S.fxaa, 0, 1, 1, 1},
+    {"SKIN VIEW", &S.skinView, 0, 1, 1, 1},
 };
 static const int NITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 static const int PER_COL = 9;
+static const int PAGE1_N = 17;   // bilang ng item sa unang pahina
+static volatile int g_page = 0;
+static inline int pageFirst() { return g_page ? PAGE1_N : 0; }
+static inline int pageCount() { return g_page ? NITEMS - PAGE1_N : PAGE1_N; }
 
 static volatile int g_menu = 0;
 static volatile int g_w = 0, g_h = 0;
@@ -147,6 +169,8 @@ static void markDirty() { g_dirty = 1; g_dirtyT = nowSec(); }
 
 static void applyPreset(int n) {
     S.bloom = 0; S.dof = 0; S.motion = 0; S.haze = 0; S.dofFocus = 0.5f; S.refl = 0;
+    S.skin = 0; S.skinSm = 0; S.sweat = 0; S.tech = 0; S.curve = 0; S.gamma = 1; S.lift = 0;
+    S.gain = 1; S.black = 0; S.white = 1; S.fxaa = 0; S.skinView = 0;
     if (n == 0) { // natural
         S.sharpen = .30f; S.contrast = 1.05f; S.saturation = 1.08f; S.vibrance = .15f;
         S.brightness = 0; S.vignette = .10f; S.warm = 0; S.realistic = 0; S.realStr = 1;
@@ -156,11 +180,12 @@ static void applyPreset(int n) {
         S.brightness = 0; S.vignette = .20f; S.warm = .30f; S.realistic = 1; S.realStr = 1;
         S.dlss5 = 1; S.aa = .7f;
         S.bloom = .45f; S.dof = .25f; S.motion = .15f; S.haze = .15f; S.refl = .35f;
+        S.skin = .30f; S.skinSm = .20f; S.sweat = .25f; S.curve = .25f;
     } else { // vivid
         S.sharpen = .50f; S.contrast = 1.15f; S.saturation = 1.35f; S.vibrance = .40f;
         S.brightness = .02f; S.vignette = .10f; S.warm = .10f; S.realistic = 0; S.realStr = 1;
         S.dlss5 = 1; S.aa = .7f;
-        S.bloom = .25f;
+        S.bloom = .25f; S.tech = .15f;
     }
 }
 
@@ -169,6 +194,7 @@ static void applyPreset(int n) {
 static void applyHit(int id) {
     if (id == 1) { g_menu = !g_menu; return; }
     if (id == 2) { g_menu = 0; return; }
+    if (id == 4) { g_page = !g_page; return; }
     if (id >= 100 && id < 100 + NITEMS * 2) {
         Item &it = ITEMS[(id - 100) / 2];
         if (it.toggle) { *it.p = *it.p > 0.5f ? 0.f : 1.f; markDirty(); }

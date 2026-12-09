@@ -3,6 +3,16 @@
 static volatile int g_calls = 0;
 static volatile int g_copyErrLogged = 0;
 
+// gamitin ang parehong format ng framebuffer para walang conversion sa pagkopya
+static void fbFormat(GLenum &ifmt, GLenum &fmt, GLenum &type) {
+    GLint rb = 8, ab = 0;
+    glGetIntegerv(GL_RED_BITS, &rb);
+    glGetIntegerv(GL_ALPHA_BITS, &ab);
+    if (rb > 0 && rb <= 5) { ifmt = GL_RGB565; fmt = GL_RGB; type = GL_UNSIGNED_SHORT_5_6_5; }
+    else if (ab > 0 || rb == 0) { ifmt = GL_RGBA8; fmt = GL_RGBA; type = GL_UNSIGNED_BYTE; }
+    else { ifmt = GL_RGB8; fmt = GL_RGB; type = GL_UNSIGNED_BYTE; }
+}
+
 static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     int n = __sync_add_and_fetch(&g_calls, 1);
     EGLContext ctx = eglGetCurrentContext();
@@ -22,11 +32,14 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     pollConfig();
     g_w = w; g_h = h;
 
+    bool fxOn = S.enabled > 0.5f;
+    bool uiOn = S.icon > 0.5f || g_menu;
+    if (!fxOn && !uiOn) return;   // walang gagawin = walang gastos
+
     GLS st;
-    while (glGetError() != GL_NO_ERROR) {}
     saveState(st);
 
-    if (!r->ok && r->prog == 0 && r->uiProg == 0) {
+    if (!r->inited) {
         initRes(*r);
         LOGI("init resources ok=%d bloomBad=%d", (int)r->ok, (int)g_bloomBad);
     }
@@ -51,10 +64,12 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     if (q < 0) q = 0;
     if (q > 2) q = 2;
 
-    if (S.enabled > 0.5f) {
+    if (fxOn) {
+        GLenum ifmt, fmt, type;
+        fbFormat(ifmt, fmt, type);
         glBindTexture(GL_TEXTURE_2D, r->tex);
         if (r->tw != w || r->th != h) {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+            glTexImage2D(GL_TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, nullptr);
             r->tw = w; r->th = h;
         }
         while (glGetError() != GL_NO_ERROR) {}
@@ -66,52 +81,57 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
             if (motionOn && (r->hw != w || r->hh != h)) {
                 glActiveTexture(GL_TEXTURE2);
                 glBindTexture(GL_TEXTURE_2D, r->hist);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+                glTexImage2D(GL_TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, nullptr);
                 r->hw = w; r->hh = h;
                 r->hasHist = false;
                 glActiveTexture(GL_TEXTURE0);
             }
             if (!motionOn) r->hasHist = false;
 
-            glUseProgram(r->prog);
-            glUniform1i(r->loc[U_TEX], 0);
-            glUniform1i(r->loc[U_BLOOMTEX], 1);
-            glUniform1i(r->loc[U_HIST], 2);
-            glUniform2f(r->loc[U_PX], 1.0f / w, 1.0f / h);
-            glUniform1f(r->loc[U_SHARPEN], S.sharpen);
-            glUniform1f(r->loc[U_CONTRAST], S.contrast);
-            glUniform1f(r->loc[U_SAT], S.saturation);
-            glUniform1f(r->loc[U_VIB], S.vibrance);
-            glUniform1f(r->loc[U_BRIGHT], S.brightness);
-            glUniform1f(r->loc[U_VIG], S.vignette);
-            glUniform1f(r->loc[U_WARM], S.warm);
-            glUniform1f(r->loc[U_REAL], S.realistic);
-            glUniform1f(r->loc[U_REALSTR], S.realStr);
-            glUniform1f(r->loc[U_DLSS], S.dlss5);
-            glUniform1f(r->loc[U_AA], S.aa);
-            glUniform1f(r->loc[U_BLOOM], bloomOn ? S.bloom : 0.f);
-            glUniform1f(r->loc[U_DOF], S.dof);
-            glUniform1f(r->loc[U_FOCUS], S.dofFocus);
-            glUniform1f(r->loc[U_HAZE], S.haze);
-            glUniform1f(r->loc[U_MOTION], motionOn ? S.motion : 0.f);
-            glUniform1f(r->loc[U_HASHIST], r->hasHist ? 1.f : 0.f);
-            glUniform1f(r->loc[U_Q], (float)q);
+            unsigned key = makeKey(q, bloomOn, motionOn);
+            if (key != r->key) buildVariant(*r, key);
 
-            glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_2D, r->bt[0]);
-            glActiveTexture(GL_TEXTURE2);
-            glBindTexture(GL_TEXTURE_2D, r->hist);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, r->tex);
-            glBindVertexArray(r->vao);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-
-            if (motionOn) {
-                glActiveTexture(GL_TEXTURE2);
-                while (glGetError() != GL_NO_ERROR) {}
-                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-                r->hasHist = (glGetError() == GL_NO_ERROR);
+            if (r->prog) {
+                glUseProgram(r->prog);
+                glUniform1i(r->loc[U_TEX], 0);
+                glUniform2f(r->loc[U_PX], 1.0f / w, 1.0f / h);
+                glUniform1f(r->loc[U_SHARPEN], S.sharpen);
+                glUniform1f(r->loc[U_CONTRAST], S.contrast);
+                glUniform1f(r->loc[U_SAT], S.saturation);
+                glUniform1f(r->loc[U_VIB], S.vibrance);
+                glUniform1f(r->loc[U_BRIGHT], S.brightness);
+                glUniform1f(r->loc[U_VIG], S.vignette);
+                glUniform1f(r->loc[U_WARM], S.warm);
+                glUniform1f(r->loc[U_REALSTR], S.realStr);
+                glUniform1f(r->loc[U_AA], S.aa);
+                glUniform1f(r->loc[U_DOF], S.dof);
+                glUniform1f(r->loc[U_FOCUS], S.dofFocus);
+                glUniform1f(r->loc[U_HAZE], S.haze);
+                if (bloomOn) {
+                    glUniform1i(r->loc[U_BLOOMTEX], 1);
+                    glUniform1f(r->loc[U_BLOOM], S.bloom);
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, r->bt[0]);
+                }
+                if (motionOn) {
+                    glUniform1i(r->loc[U_HIST], 2);
+                    glUniform1f(r->loc[U_MOTION], S.motion);
+                    glUniform1f(r->loc[U_HASHIST], r->hasHist ? 1.f : 0.f);
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_2D, r->hist);
+                }
                 glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, r->tex);
+                glBindVertexArray(r->vao);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+
+                if (motionOn) {
+                    glActiveTexture(GL_TEXTURE2);
+                    while (glGetError() != GL_NO_ERROR) {}
+                    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+                    r->hasHist = (glGetError() == GL_NO_ERROR);
+                    glActiveTexture(GL_TEXTURE0);
+                }
             }
         } else if (!g_copyErrLogged) {
             g_copyErrLogged = 1;
@@ -120,9 +140,9 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     }
 
     // overlay: icon + menu
-    if (S.icon > 0.5f || g_menu) {
+    if (uiOn) {
         std::vector<float> verts;
-        verts.reserve(6 * 8 * 1200);
+        verts.reserve(g_menu ? 6 * 8 * 1200 : 6 * 8 * 16);
         UI u;
         u.v = &verts;
         u.W = (float)w; u.H = (float)h; u.sc = uiScale((float)h);

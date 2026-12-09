@@ -48,7 +48,7 @@ struct Settings {
     float sharpen = 0.30f, contrast = 1.05f, saturation = 1.08f, vibrance = 0.15f;
     float brightness = 0, vignette = 0.10f, warm = 0;
     float realistic = 0, realStr = 1.0f, dlss5 = 0, aa = 0.7f;
-    float bloom = 0, dof = 0, dofFocus = 0.5f, motion = 0, haze = 0;
+    float bloom = 0, dof = 0, dofFocus = 0.5f, motion = 0, haze = 0, refl = 0;
 };
 static Settings S;
 
@@ -60,6 +60,7 @@ static Key KEYS[] = {
     {"warm", &S.warm}, {"realistic", &S.realistic}, {"realistic_strength", &S.realStr},
     {"dlss5", &S.dlss5}, {"dlss5_aa", &S.aa}, {"bloom", &S.bloom}, {"dof", &S.dof},
     {"dof_focus", &S.dofFocus}, {"motion_blur", &S.motion}, {"haze", &S.haze},
+    {"floor_reflection", &S.refl},
 };
 static const int NKEYS = sizeof(KEYS) / sizeof(KEYS[0]);
 
@@ -124,6 +125,7 @@ static Item ITEMS[] = {
     {"DOF BLUR", &S.dof, 0, 1, 0.05f, 0},
     {"MOTION BLUR", &S.motion, 0, 1, 0.05f, 0},
     {"HAZE", &S.haze, 0, 1, 0.05f, 0},
+    {"FLOOR REFL", &S.refl, 0, 1, 0.05f, 0},
     {"WARM", &S.warm, -1, 1, 0.05f, 0},
     {"SHARPEN", &S.sharpen, 0, 1.5f, 0.05f, 0},
     {"REAL STR", &S.realStr, 0, 1, 0.05f, 0},
@@ -136,7 +138,7 @@ static Item ITEMS[] = {
     {"DOF FOCUS", &S.dofFocus, 0, 1, 0.05f, 0},
 };
 static const int NITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
-static const int PER_COL = 8;
+static const int PER_COL = 9;
 
 static volatile int g_menu = 0;
 static volatile int g_w = 0, g_h = 0;
@@ -144,7 +146,7 @@ static volatile int g_w = 0, g_h = 0;
 static void markDirty() { g_dirty = 1; g_dirtyT = nowSec(); }
 
 static void applyPreset(int n) {
-    S.bloom = 0; S.dof = 0; S.motion = 0; S.haze = 0; S.dofFocus = 0.5f;
+    S.bloom = 0; S.dof = 0; S.motion = 0; S.haze = 0; S.dofFocus = 0.5f; S.refl = 0;
     if (n == 0) { // natural
         S.sharpen = .30f; S.contrast = 1.05f; S.saturation = 1.08f; S.vibrance = .15f;
         S.brightness = 0; S.vignette = .10f; S.warm = 0; S.realistic = 0; S.realStr = 1;
@@ -153,7 +155,7 @@ static void applyPreset(int n) {
         S.sharpen = .40f; S.contrast = 1.10f; S.saturation = 1.05f; S.vibrance = .20f;
         S.brightness = 0; S.vignette = .20f; S.warm = .30f; S.realistic = 1; S.realStr = 1;
         S.dlss5 = 1; S.aa = .7f;
-        S.bloom = .45f; S.dof = .25f; S.motion = .15f; S.haze = .15f;
+        S.bloom = .45f; S.dof = .25f; S.motion = .15f; S.haze = .15f; S.refl = .35f;
     } else { // vivid
         S.sharpen = .50f; S.contrast = 1.15f; S.saturation = 1.35f; S.vibrance = .40f;
         S.brightness = .02f; S.vignette = .10f; S.warm = .10f; S.realistic = 0; S.realStr = 1;

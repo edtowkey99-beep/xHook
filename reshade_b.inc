@@ -78,7 +78,7 @@ static Panel panelGeom(float W, float H) {
 }
 static void trackGeom(int i, float W, float H, float sc, float &x, float &w) {
     Panel p = panelGeom(W, H);
-    int col = i / PER_COL;
+    int col = (i - pageFirst()) / PER_COL;
     float cx = p.px + col * p.colw, pad = p.rh * 0.11f;
     x = cx + p.colw * 0.34f;
     float right = cx + p.colw - pad * 1.5f - 5 * 6 * sc - pad * 2;
@@ -97,11 +97,14 @@ static void buildUI(UI &u) {
     Panel p = panelGeom(W, H);
     u.rect(p.px, p.py, p.pw, p.ph, C_PANEL);
     u.text("2K27 FX MENU", p.px + p.tH * 0.3f, p.py + (p.tH - 8 * sc * 1.2f) / 2, sc * 1.2f, C_ACC);
+    u.button(4, p.px + p.pw - p.tH * 4.9f, p.py + p.tH * 0.12f, p.tH * 2.8f, p.tH * 0.76f,
+             g_page ? "PAGE 2/2" : "PAGE 1/2", C_BTN, sc * 0.8f);
     u.button(2, p.px + p.pw - p.tH * 1.9f, p.py + p.tH * 0.12f, p.tH * 1.7f, p.tH * 0.76f, "CLOSE",
              C_BTN, sc * 0.8f);
 
-    for (int i = 0; i < NITEMS; i++) {
-        int col = i / PER_COL, row = i % PER_COL;
+    for (int j = 0; j < pageCount(); j++) {
+        int i = pageFirst() + j;
+        int col = j / PER_COL, row = j % PER_COL;
         float cx = p.px + col * p.colw, cy = p.areaY + row * p.rh, pad = p.rh * 0.11f;
         Item &it = ITEMS[i];
         u.text(it.name, cx + pad * 1.5f, cy + (p.rh - 8 * sc) / 2, sc, C_WHITE);

@@ -1,143 +1,6 @@
-// reshade_c.inc - bahagi 3 (shaders, GL resources, bloom). Huwag i-compile mag-isa.
+// reshade_c.inc - bahagi 3 (GL resources, bloom, state). Huwag i-compile mag-isa.
 
-static const char *VS_FULL =
-    "#version 300 es\n"
-    "out vec2 vUV;\n"
-    "void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));\n"
-    " vUV=p; gl_Position=vec4(p*2.-1.,0.,1.); }\n";
-
-// ang main shader ay binubuo ayon sa mga effect na naka-on (F_* defines)
-static const char *FS_BODY =
-    "precision highp float;\n"
-    "uniform sampler2D uTex,uBloomTex,uHist;\n"
-    "uniform vec2 uPx;\n"
-    "uniform float uSharpen,uContrast,uSat,uVib,uBright,uVig,uWarm,uRealStr,uAA;\n"
-    "uniform float uBloom,uDof,uFocus,uHaze,uMotion,uHasHist,uRefl;\n"
-    "in vec2 vUV; out vec4 o;\n"
-    "const vec2 P[12]=vec2[12](vec2(1.,0.),vec2(-1.,0.),vec2(0.,1.),vec2(0.,-1.),\n"
-    " vec2(.7,.7),vec2(-.7,.7),vec2(.7,-.7),vec2(-.7,-.7),vec2(.4,.9),vec2(-.4,-.9),\n"
-    " vec2(.9,-.4),vec2(-.9,.4));\n"
-    "float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\n"
-    "vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}\n"
-    "float floorMask(vec3 c){ float l=luma(c); float cr=(c.r-l)*.713, cb=(c.b-l)*.564;\n"
-    " return smoothstep(.40,.55,l)*smoothstep(.02,.06,cr)*(1.-smoothstep(-.03,-.005,cb)); }\n"
-    "void main(){\n"
-    " vec3 c0=texture(uTex,vUV).rgb;\n"
-    " vec3 c=c0;\n"
-    " float coc=0.;\n"
-    "#ifdef F_DOF\n"
-    " coc=uDof*smoothstep(0.,.55,abs(vUV.y-uFocus));\n"
-    " vec3 acc=c0; float rad=coc*9.;\n"
-    " for(int k=0;k<TAPS;k++) acc+=texture(uTex,vUV+P[k]*uPx*rad).rgb;\n"
-    " c=acc/float(TAPS+1);\n"
-    "#endif\n"
-    "#ifdef F_NEIGH\n"
-    " float amt=uSharpen;\n"
-    "#ifdef F_LOWNB\n"
-    " vec3 nb=(texture(uTex,vUV+uPx*.5).rgb+texture(uTex,vUV-uPx*.5).rgb)*.5;\n"
-    "#else\n"
-    " vec3 n=texture(uTex,vUV+vec2(0.,uPx.y)).rgb;\n"
-    " vec3 s=texture(uTex,vUV-vec2(0.,uPx.y)).rgb;\n"
-    " vec3 e=texture(uTex,vUV+vec2(uPx.x,0.)).rgb;\n"
-    " vec3 w=texture(uTex,vUV-vec2(uPx.x,0.)).rgb;\n"
-    " vec3 nb=(n+s+e+w)*.25;\n"
-    "#ifdef F_DLSS\n"
-    " float edge=abs(luma(n)-luma(s))+abs(luma(e)-luma(w));\n"
-    " vec3 bl=(c0*2.+n+s+e+w)/6.;\n"
-    " c=mix(c,bl,smoothstep(.08,.35,edge)*uAA*.6);\n"
-    " amt=uSharpen*1.3*(1.-smoothstep(.25,.7,edge));\n"
-    "#endif\n"
-    "#endif\n"
-    " c+=(c0-nb)*amt*(1.-clamp(coc*2.,0.,1.));\n"
-    "#endif\n"
-    "#ifdef F_BLOOM\n"
-    " c+=texture(uBloomTex,vUV).rgb*uBloom*1.5;\n"
-    "#endif\n"
-    "#ifdef F_REFL\n"
-    " float fm=floorMask(c0)*(1.-smoothstep(.45,.85,vUV.y));\n"
-    " if(fm>.02){\n"
-    "  float lb=luma(c0);\n"
-    "  for(int k=1;k<=STEPS;k++){\n"
-    "   float dy=float(k)*(.18/float(STEPS));\n"
-    "   vec3 sp=texture(uTex,vec2(vUV.x,vUV.y+dy)).rgb;\n"
-    "   if(abs(luma(sp)-lb)>.2||length(sp-c0)>.35){\n"
-    "    vec2 ru=vec2(vUV.x,vUV.y+2.*dy);\n"
-    "    vec3 rc=(texture(uTex,ru).rgb*2.+texture(uTex,ru+vec2(uPx.x*3.,0.)).rgb+texture(uTex,ru-vec2(uPx.x*3.,0.)).rgb)*.25;\n"
-    "    float fade=1.-float(k)/float(STEPS+1);\n"
-    "    c=mix(c,rc*.9+c0*.1,uRefl*fm*fade*.5);\n"
-    "    break;\n"
-    "   }\n"
-    "  }\n"
-    " }\n"
-    "#endif\n"
-    "#ifdef F_REAL\n"
-    " float rs=clamp(uRealStr,0.,1.);\n"
-    " c=mix(c,aces(c*1.1),.6*rs);\n"
-    " float l0=luma(c);\n"
-    " c+=(vec3(-.02,.01,.03)*(1.-l0)+vec3(.03,.01,-.02)*l0)*rs;\n"
-    "#endif\n"
-    "#ifdef F_WARM\n"
-    " c.r*=1.+.10*uWarm; c.g*=1.+.02*uWarm; c.b*=1.-.12*uWarm;\n"
-    "#endif\n"
-    " c=(c-.5)*uContrast+.5+uBright;\n"
-    " float l=luma(c);\n"
-    " c=mix(vec3(l),c,uSat);\n"
-    " float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));\n"
-    " c=mix(vec3(l),c,1.+uVib*(1.-(mx-mn)));\n"
-    "#ifdef F_HAZE\n"
-    " float d=.25+.75*smoothstep(.3,1.,vUV.y);\n"
-    " c=mix(c,vec3(.66,.70,.78),uHaze*d*.55);\n"
-    "#endif\n"
-    "#ifdef F_VIG\n"
-    " float dv=length(vUV-.5)*1.4142;\n"
-    " c*=1.-uVig*smoothstep(.35,1.,dv);\n"
-    "#endif\n"
-    " c=clamp(c,0.,1.);\n"
-    "#ifdef F_MOTION\n"
-    " if(uHasHist>.5) c=mix(c,texture(uHist,vUV).rgb,uMotion*.6);\n"
-    "#endif\n"
-    " o=vec4(c,1.);\n"
-    "}\n";
-
-static const char *FS_BRIGHT =
-    "#version 300 es\n"
-    "precision mediump float;\n"
-    "uniform sampler2D uTex; uniform vec2 uStep; in vec2 vUV; out vec4 o;\n"
-    "void main(){\n"
-    " vec3 c=texture(uTex,vUV+uStep).rgb+texture(uTex,vUV-uStep).rgb\n"
-    "  +texture(uTex,vUV+vec2(uStep.x,-uStep.y)).rgb+texture(uTex,vUV+vec2(-uStep.x,uStep.y)).rgb;\n"
-    " c*=.25;\n"
-    " float l=max(c.r,max(c.g,c.b));\n"
-    " float k=max(l-.6,0.)/max(l,.001);\n"
-    " o=vec4(c*k*1.6,1.);\n"
-    "}\n";
-
-static const char *FS_BLUR =
-    "#version 300 es\n"
-    "precision mediump float;\n"
-    "uniform sampler2D uTex; uniform vec2 uDir; in vec2 vUV; out vec4 o;\n"
-    "void main(){\n"
-    " vec3 c=texture(uTex,vUV).rgb*.227027;\n"
-    " c+=(texture(uTex,vUV+uDir).rgb+texture(uTex,vUV-uDir).rgb)*.1945946;\n"
-    " c+=(texture(uTex,vUV+2.*uDir).rgb+texture(uTex,vUV-2.*uDir).rgb)*.1216216;\n"
-    " c+=(texture(uTex,vUV+3.*uDir).rgb+texture(uTex,vUV-3.*uDir).rgb)*.054054;\n"
-    " c+=(texture(uTex,vUV+4.*uDir).rgb+texture(uTex,vUV-4.*uDir).rgb)*.016216;\n"
-    " o=vec4(c,1.);\n"
-    "}\n";
-
-static const char *VS_UI =
-    "#version 300 es\n"
-    "layout(location=0) in vec2 aPos; layout(location=1) in vec2 aUV; layout(location=2) in vec4 aCol;\n"
-    "uniform vec2 uScr; out vec2 vUV; out vec4 vCol;\n"
-    "void main(){ vUV=aUV; vCol=aCol;\n"
-    " gl_Position=vec4(aPos.x/uScr.x*2.-1., 1.-aPos.y/uScr.y*2., 0., 1.); }\n";
-
-static const char *FS_UI =
-    "#version 300 es\n"
-    "precision mediump float;\n"
-    "uniform sampler2D uFont; in vec2 vUV; in vec4 vCol; out vec4 o;\n"
-    "void main(){ float t=texture(uFont,vUV).r; o=vec4(vCol.rgb,vCol.a*t); }\n";
-
+#include "reshade_s.inc"
 #include <string>
 
 static GLuint compile(GLenum type, const char *src) {
@@ -176,10 +39,12 @@ static GLuint makeProg(const char *vs, const char *fs) {
 
 enum { U_TEX, U_BLOOMTEX, U_HIST, U_PX, U_SHARPEN, U_CONTRAST, U_SAT, U_VIB, U_BRIGHT, U_VIG,
        U_WARM, U_REAL, U_REALSTR, U_DLSS, U_AA, U_BLOOM, U_DOF, U_FOCUS, U_HAZE, U_MOTION,
-       U_HASHIST, U_Q, U_REFL, NU };
+       U_HASHIST, U_Q, U_REFL, U_SKIN, U_SKINSM, U_SWEAT, U_TECH, U_CURVE,
+       U_GAMMA, U_LIFT, U_GAIN, U_BLACK, U_WHITE, NU };
 static const char *UN[NU] = {"uTex", "uBloomTex", "uHist", "uPx", "uSharpen", "uContrast", "uSat",
     "uVib", "uBright", "uVig", "uWarm", "uReal", "uRealStr", "uDlss", "uAA", "uBloom", "uDof",
-    "uFocus", "uHaze", "uMotion", "uHasHist", "uQ", "uRefl"};
+    "uFocus", "uHaze", "uMotion", "uHasHist", "uQ", "uRefl", "uSkin", "uSkinSm", "uSweat", "uTech",
+    "uCurve", "uGamma", "uLift", "uGain", "uBlack", "uWhite"};
 
 struct Res {
     EGLContext ctx = EGL_NO_CONTEXT;
@@ -255,8 +120,9 @@ static void initRes(Res &r) {
 static unsigned makeKey(int q, bool bloomOn, bool motionOn) {
     unsigned k = (unsigned)(q & 3);
     if (S.dof > 0.01f) k |= 1u << 2;
-    if (S.sharpen > 0.01f || S.dlss5 > 0.5f) k |= 1u << 3;
-    if (S.dlss5 > 0.5f && q >= 1) k |= 1u << 4;
+    bool skinOn = S.skin > 0.01f || S.skinSm > 0.01f || S.sweat > 0.01f || S.skinView > 0.5f;
+    if (S.sharpen > 0.01f || S.dlss5 > 0.5f || S.fxaa > 0.5f || skinOn) k |= 1u << 3;
+    if ((S.dlss5 > 0.5f || S.fxaa > 0.5f) && q >= 1) k |= 1u << 4;
     if (S.realistic > 0.5f) k |= 1u << 5;
     if (fabsf(S.warm) > 0.005f) k |= 1u << 6;
     if (S.haze > 0.01f) k |= 1u << 7;
@@ -264,6 +130,10 @@ static unsigned makeKey(int q, bool bloomOn, bool motionOn) {
     if (bloomOn) k |= 1u << 9;
     if (motionOn) k |= 1u << 10;
     if (S.refl > 0.01f) k |= 1u << 11;
+    if (skinOn) k |= 1u << 12;
+    if (S.tech > 0.01f || S.curve > 0.01f || fabsf(S.gamma - 1.f) > 0.01f || fabsf(S.lift) > 0.002f ||
+        fabsf(S.gain - 1.f) > 0.01f || S.black > 0.002f || S.white < 0.998f) k |= 1u << 13;
+    if (S.skinView > 0.5f) k |= 1u << 14;
     return k;
 }
 
@@ -280,6 +150,9 @@ static void buildVariant(Res &r, unsigned key) {
     if (key & (1u << 9)) d += "#define F_BLOOM\n";
     if (key & (1u << 10)) d += "#define F_MOTION\n";
     if (key & (1u << 11)) { d += "#define F_REFL\n#define STEPS "; d += (q == 0 ? "6" : (q == 1 ? "10" : "16")); d += "\n"; }
+    if (key & (1u << 12)) d += "#define F_SKIN\n";
+    if (key & (1u << 13)) d += "#define F_SWEET\n";
+    if (key & (1u << 14)) d += "#define F_SKINVIEW\n";
     std::string src = std::string("#version 300 es\n") + d + FS_BODY;
     if (r.prog) glDeleteProgram(r.prog);
     r.prog = makeProg(VS_FULL, src.c_str());

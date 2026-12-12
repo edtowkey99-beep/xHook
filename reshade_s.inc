@@ -8,13 +8,13 @@ static const char *VS_FULL =
 
 // ang main shader ay binubuo ayon sa mga effect na naka-on (F_* defines)
 static const char *FS_BODY =
-    "precision highp float;\n"
+    "precision mediump float;\n"
     "uniform sampler2D uTex,uBloomTex,uHist;\n"
-    "uniform vec2 uPx;\n"
+    "uniform highp vec2 uPx;\n"
     "uniform float uSharpen,uContrast,uSat,uVib,uBright,uVig,uWarm,uRealStr,uAA;\n"
     "uniform float uBloom,uDof,uFocus,uHaze,uMotion,uHasHist,uRefl;\n"
     "uniform float uSkin,uSkinSm,uSweat,uTech,uCurve,uGamma,uLift,uGain,uBlack,uWhite;\n"
-    "in vec2 vUV; out vec4 o;\n"
+    "in highp vec2 vUV; out vec4 o;\n"
     "const vec2 P[12]=vec2[12](vec2(1.,0.),vec2(-1.,0.),vec2(0.,1.),vec2(0.,-1.),\n"
     " vec2(.7,.7),vec2(-.7,.7),vec2(.7,-.7),vec2(-.7,-.7),vec2(.4,.9),vec2(-.4,-.9),\n"
     " vec2(.9,-.4),vec2(-.9,.4));\n"

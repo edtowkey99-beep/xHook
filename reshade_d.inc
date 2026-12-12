@@ -31,6 +31,14 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
 
     pollConfig();
     g_w = w; g_h = h;
+    {   // FPS counter
+        static int fr = 0;
+        static double t0 = 0;
+        double tn = nowSec();
+        if (t0 == 0) t0 = tn;
+        fr++;
+        if (tn - t0 >= 0.5) { g_fps = (int)(fr / (tn - t0) + 0.5); fr = 0; t0 = tn; }
+    }
 
     bool fxOn = S.enabled > 0.5f;
     bool uiOn = S.icon > 0.5f || g_menu;
@@ -76,7 +84,12 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
         GLenum err = glGetError();
         if (err == GL_NO_ERROR) {
-            bool bloomOn = S.bloom > 0.01f && runBloom(r, w, h, q);
+            bool bloomOn = false;
+            if (S.bloom > 0.01f) {
+                static int bframe = 0;   // sa LOW/MEDIUM, bawat ikalawang frame lang ang bloom
+                bool doB = (q >= 2) || ((bframe++ & 1) == 0) || r->bw == 0;
+                bloomOn = doB ? runBloom(r, w, h, q) : (!g_bloomBad && r->bw > 0);
+            }
             bool motionOn = S.motion > 0.01f;
             if (motionOn && (r->hw != w || r->hh != h)) {
                 glActiveTexture(GL_TEXTURE2);
@@ -134,6 +147,10 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, r->tex);
                 glBindVertexArray(r->vao);
+                {   // buong screen ang susulatan, kaya hindi na kailangang i-load ang lumang laman
+                    GLenum att = GL_COLOR;
+                    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &att);
+                }
                 glDrawArrays(GL_TRIANGLES, 0, 3);
 
                 if (motionOn) {

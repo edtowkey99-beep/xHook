@@ -50,7 +50,7 @@ struct Settings {
     float realistic = 0, realStr = 1.0f, dlss5 = 0, aa = 0.7f;
     float bloom = 0, dof = 0, dofFocus = 0.5f, motion = 0, haze = 0, refl = 0;
     float skin = 0, skinSm = 0, sweat = 0, tech = 0, curve = 0, gamma = 1, lift = 0, gain = 1;
-    float black = 0, white = 1, fxaa = 0, skinView = 0;
+    float black = 0, white = 1, fxaa = 0, skinView = 0, fpsShow = 1;
 };
 static Settings S;
 
@@ -66,6 +66,7 @@ static Key KEYS[] = {
     {"sweat", &S.sweat}, {"technicolor", &S.tech}, {"curves", &S.curve}, {"gamma", &S.gamma},
     {"shadows", &S.lift}, {"highlights", &S.gain}, {"black_point", &S.black},
     {"white_point", &S.white}, {"fxaa", &S.fxaa}, {"skin_view", &S.skinView},
+    {"fps_counter", &S.fpsShow},
 };
 static const int NKEYS = sizeof(KEYS) / sizeof(KEYS[0]);
 
@@ -154,6 +155,7 @@ static Item ITEMS[] = {
     {"WHITE POINT", &S.white, 0.85f, 1, 0.01f, 0},
     {"FXAA", &S.fxaa, 0, 1, 1, 1},
     {"SKIN VIEW", &S.skinView, 0, 1, 1, 1},
+    {"FPS COUNTER", &S.fpsShow, 0, 1, 1, 1},
 };
 static const int NITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 static const int PER_COL = 9;
@@ -163,6 +165,7 @@ static inline int pageFirst() { return g_page ? PAGE1_N : 0; }
 static inline int pageCount() { return g_page ? NITEMS - PAGE1_N : PAGE1_N; }
 
 static volatile int g_menu = 0;
+static volatile int g_fps = 0;
 static volatile int g_w = 0, g_h = 0;
 
 static void markDirty() { g_dirty = 1; g_dirtyT = nowSec(); }
@@ -181,11 +184,15 @@ static void applyPreset(int n) {
         S.dlss5 = 1; S.aa = .7f;
         S.bloom = .45f; S.dof = .25f; S.motion = .15f; S.haze = .15f; S.refl = .35f;
         S.skin = .30f; S.skinSm = .20f; S.sweat = .25f; S.curve = .25f;
-    } else { // vivid
+    } else if (n == 2) { // vivid
         S.sharpen = .50f; S.contrast = 1.15f; S.saturation = 1.35f; S.vibrance = .40f;
         S.brightness = .02f; S.vignette = .10f; S.warm = .10f; S.realistic = 0; S.realStr = 1;
         S.dlss5 = 1; S.aa = .7f;
         S.bloom = .25f; S.tech = .15f;
+    } else { // light: pinakamagaan, kulay lang
+        S.sharpen = 0; S.contrast = 1.05f; S.saturation = 1.08f; S.vibrance = .15f;
+        S.brightness = 0; S.vignette = 0; S.warm = 0; S.realistic = 0; S.realStr = 1;
+        S.dlss5 = 0; S.aa = .7f; S.quality = 0;
     }
 }
 
@@ -200,6 +207,7 @@ static void applyHit(int id) {
         if (it.toggle) { *it.p = *it.p > 0.5f ? 0.f : 1.f; markDirty(); }
         return;
     }
+    if (id == 304) { applyPreset(3); markDirty(); return; }
     if (id >= 300 && id <= 302) { applyPreset(id - 300); markDirty(); return; }
     if (id == 303) { S.enabled = S.enabled > 0.5f ? 0.f : 1.f; markDirty(); return; }
     if (id >= 310 && id <= 312) { S.quality = (float)(id - 310); markDirty(); return; }

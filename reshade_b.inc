@@ -91,12 +91,25 @@ static void buildUI(UI &u) {
         if (S.icon > 0.5f) {
             float is = H * 0.09f;
             u.button(1, W * 0.30f, H * 0.02f, is * 1.3f, is, "FX", C_ICON, sc);
+            if (S.fpsShow > 0.5f) {
+                char fb[16];
+                snprintf(fb, sizeof fb, "%d FPS", (int)g_fps);
+                float fx = W * 0.30f + is * 1.3f + sc * 3;
+                u.rect(fx, H * 0.02f + (is - 8 * sc) / 2 - 2 * sc, u.textW(fb, sc) + 4 * sc, 8 * sc + 4 * sc, C_ICON);
+                u.text(fb, fx + 2 * sc, H * 0.02f + (is - 8 * sc) / 2, sc, C_WHITE);
+            }
         }
         return;
     }
     Panel p = panelGeom(W, H);
     u.rect(p.px, p.py, p.pw, p.ph, C_PANEL);
     u.text("2K27 FX MENU", p.px + p.tH * 0.3f, p.py + (p.tH - 8 * sc * 1.2f) / 2, sc * 1.2f, C_ACC);
+    {
+        char fb[16];
+        snprintf(fb, sizeof fb, "%d FPS", (int)g_fps);
+        u.text(fb, p.px + p.tH * 0.3f + u.textW("2K27 FX MENU", sc * 1.2f) + sc * 10,
+               p.py + (p.tH - 8 * sc) / 2, sc, C_DIM);
+    }
     u.button(4, p.px + p.pw - p.tH * 4.9f, p.py + p.tH * 0.12f, p.tH * 2.8f, p.tH * 0.76f,
              g_page ? "PAGE 2/2" : "PAGE 1/2", C_BTN, sc * 0.8f);
     u.button(2, p.px + p.pw - p.tH * 1.9f, p.py + p.tH * 0.12f, p.tH * 1.7f, p.tH * 0.76f, "CLOSE",
@@ -139,6 +152,7 @@ static void buildUI(UI &u) {
     bool en = S.enabled > 0.5f;
     u.button(303, p.px + gap + (bw + gap) * 3, y1, bw, bh, en ? "FX ON" : "FX OFF",
              en ? C_ON : C_OFF, sc);
+    u.button(304, p.px + gap + (bw + gap) * 3, y2, bw, bh, "LIGHT", C_BTN, sc);
     static const char *pn[3] = {"NATURAL", "CINEMA", "VIVID"};
     for (int k = 0; k < 3; k++)
         u.button(300 + k, p.px + gap + (bw + gap) * k, y2, bw, bh, pn[k], C_BTN, sc);

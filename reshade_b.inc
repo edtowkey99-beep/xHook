@@ -89,14 +89,19 @@ static void buildUI(UI &u) {
     float W = u.W, H = u.H, sc = u.sc;
     if (!g_menu) {
         if (S.icon > 0.5f) {
-            float is = H * 0.09f;
-            u.button(1, W * 0.30f, H * 0.02f, is * 1.3f, is, "FX", C_ICON, sc);
+            float fs = sc * 0.8f, pad = sc * 3;
+            bool mini = S.iconMini > 0.5f;
+            float bw = mini ? sc * 6 : u.textW("BRON2K", fs) + pad * 2;
+            float bh = mini ? sc * 6 : 8 * fs + pad * 2;
+            if (mini) fs = sc * 0.6f;
+            float ix = S.iconX * W, iy = S.iconY * H;
+            u.button(1, ix, iy, bw, bh, mini ? "+" : "BRON2K", C_ICON, fs);
             if (S.fpsShow > 0.5f) {
                 char fb[16];
                 snprintf(fb, sizeof fb, "%d FPS", (int)g_fps);
-                float fx = W * 0.30f + is * 1.3f + sc * 3;
-                u.rect(fx, H * 0.02f + (is - 8 * sc) / 2 - 2 * sc, u.textW(fb, sc) + 4 * sc, 8 * sc + 4 * sc, C_ICON);
-                u.text(fb, fx + 2 * sc, H * 0.02f + (is - 8 * sc) / 2, sc, C_WHITE);
+                float fx = ix + bw + sc * 2;
+                u.rect(fx, iy, u.textW(fb, fs) + pad * 2, bh, C_ICON);
+                u.text(fb, fx + pad, iy + pad, fs, C_WHITE);
             }
         }
         return;
@@ -174,6 +179,31 @@ static volatile int g_touchCalls = 0;
 static volatile float g_maxX = 0, g_maxY = 0;
 static volatile double g_lastSample = 0;
 static volatile int g_drag = -1, g_dragPtr = 0;
+static volatile int g_iconDrag = 0, g_iconPtr = 0, g_iconMoved = 0;
+static volatile float g_iconX0, g_iconY0, g_iconOffX, g_iconOffY;
+
+// i-drag ang icon; kung halos walang galaw, tap lang = bubukas/magsasara ng menu
+static void moveIcon(float x, float y) {
+    if (g_w <= 0) return;
+    if (!g_iconMoved) {
+        if (fabsf(x - g_iconX0) + fabsf(y - g_iconY0) < 14.f) return;
+        g_iconMoved = 1;
+    }
+    float nx = (x - g_iconOffX) / (float)g_w;
+    float ny = (y - g_iconOffY) / (float)g_h;
+    if (nx < 0) nx = 0;
+    if (nx > 0.9f) nx = 0.9f;
+    if (ny < 0) ny = 0;
+    if (ny > 0.95f) ny = 0.95f;
+    S.iconX = nx;
+    S.iconY = ny;
+}
+
+static void endIconDrag() {
+    if (!g_iconMoved) applyHit(1);
+    else markDirty();
+    g_iconDrag = 0;
+}
 
 static void setSliderFromX(int i, float x) {
     if (g_w <= 0 || i < 0 || i >= NITEMS) return;
@@ -202,6 +232,13 @@ static void handleDown(float x, float y, int ptr) {
     u.W = (float)g_w; u.H = (float)g_h; u.sc = uiScale(u.H);
     buildUI(u);
     if (!u.hit) return;
+    if (u.hit == 1) {
+        g_iconDrag = 1; g_iconPtr = ptr; g_iconMoved = 0;
+        g_iconX0 = x; g_iconY0 = y;
+        g_iconOffX = x - S.iconX * (float)g_w;
+        g_iconOffY = y - S.iconY * (float)g_h;
+        return;
+    }
     if (u.hit >= 400 && u.hit < 400 + NITEMS) {
         g_drag = u.hit - 400; g_dragPtr = ptr;
         setSliderFromX(g_drag, x);
@@ -226,6 +263,7 @@ static void onCoord(const void *ev, size_t i, bool isY, float v) {
             int a = g_act & 0xff, idx = (g_act >> 8) & 0xff;
             if ((a == 0 && i == 0) || (a == 5 && (int)i == idx)) handleDown(g_tx[i], g_ty[i], (int)i);
             else if (a == 2 && g_drag >= 0 && (int)i == g_dragPtr) setSliderFromX(g_drag, g_tx[i]);
+            else if (a == 2 && g_iconDrag && (int)i == g_iconPtr) moveIcon(g_tx[i], g_ty[i]);
         }
     } else {
         if (t - g_lastSample > 0.12) handleDown(g_tx[i], g_ty[i], (int)i);
@@ -241,6 +279,7 @@ static int32_t my_getAction(const void *ev) {
     int m = a & 0xff;
     if (m == 0 || m == 1 || m == 3) g_drag = -1;
     if (m == 6 && ((a >> 8) & 0xff) == g_dragPtr) g_drag = -1;
+    if (g_iconDrag && (m == 1 || (m == 6 && ((a >> 8) & 0xff) == g_iconPtr))) endIconDrag();
     return a;
 }
 static float my_getX(const void *ev, size_t i) {

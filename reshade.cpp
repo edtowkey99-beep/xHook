@@ -51,6 +51,8 @@ struct Settings {
     float bloom = 0, dof = 0, dofFocus = 0.5f, motion = 0, haze = 0, refl = 0;
     float skin = 0, skinSm = 0, sweat = 0, tech = 0, curve = 0, gamma = 1, lift = 0, gain = 1;
     float black = 0, white = 1, fxaa = 0, skinView = 0, fpsShow = 1;
+    float iconX = 0.30f, iconY = 0.02f;   // posisyon ng icon (fraction ng screen)
+    float iconMini = 0;                   // 1 = maliit na icon lang
 };
 static Settings S;
 
@@ -66,7 +68,7 @@ static Key KEYS[] = {
     {"sweat", &S.sweat}, {"technicolor", &S.tech}, {"curves", &S.curve}, {"gamma", &S.gamma},
     {"shadows", &S.lift}, {"highlights", &S.gain}, {"black_point", &S.black},
     {"white_point", &S.white}, {"fxaa", &S.fxaa}, {"skin_view", &S.skinView},
-    {"fps_counter", &S.fpsShow},
+    {"fps_counter", &S.fpsShow}, {"icon_x", &S.iconX}, {"icon_y", &S.iconY}, {"icon_mini", &S.iconMini},
 };
 static const int NKEYS = sizeof(KEYS) / sizeof(KEYS[0]);
 
@@ -156,6 +158,7 @@ static Item ITEMS[] = {
     {"FXAA", &S.fxaa, 0, 1, 1, 1},
     {"SKIN VIEW", &S.skinView, 0, 1, 1, 1},
     {"FPS COUNTER", &S.fpsShow, 0, 1, 1, 1},
+    {"ICON MINI", &S.iconMini, 0, 1, 1, 1},
 };
 static const int NITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 static const int PER_COL = 9;

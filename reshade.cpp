@@ -53,6 +53,7 @@ struct Settings {
     float black = 0, white = 1, fxaa = 0, skinView = 0, fpsShow = 1;
     float iconX = 0.30f, iconY = 0.02f;   // posisyon ng icon (fraction ng screen)
     float iconMini = 0;                   // 1 = maliit na icon lang
+    float fpsLimit = 0;                   // 0 = walang limit, 30 o 60 = limit ng FPS ng laro
 };
 static Settings S;
 
@@ -68,7 +69,7 @@ static Key KEYS[] = {
     {"sweat", &S.sweat}, {"technicolor", &S.tech}, {"curves", &S.curve}, {"gamma", &S.gamma},
     {"shadows", &S.lift}, {"highlights", &S.gain}, {"black_point", &S.black},
     {"white_point", &S.white}, {"fxaa", &S.fxaa}, {"skin_view", &S.skinView},
-    {"fps_counter", &S.fpsShow}, {"icon_x", &S.iconX}, {"icon_y", &S.iconY}, {"icon_mini", &S.iconMini},
+    {"fps_counter", &S.fpsShow}, {"icon_x", &S.iconX}, {"icon_y", &S.iconY}, {"icon_mini", &S.iconMini}, {"fps_limit", &S.fpsLimit},
 };
 static const int NKEYS = sizeof(KEYS) / sizeof(KEYS[0]);
 
@@ -159,6 +160,7 @@ static Item ITEMS[] = {
     {"SKIN VIEW", &S.skinView, 0, 1, 1, 1},
     {"FPS COUNTER", &S.fpsShow, 0, 1, 1, 1},
     {"ICON MINI", &S.iconMini, 0, 1, 1, 1},
+    {"FPS LIMIT", &S.fpsLimit, 0, 60, 30, 0},
 };
 static const int NITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 static const int PER_COL = 9;

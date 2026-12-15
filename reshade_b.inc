@@ -44,8 +44,24 @@ struct UI {
         if (test) { zone(id, x, y, w, h); return; }
         static const float white[4] = {1, 1, 1, 1};
         rect(x, y, w, h, bg);
-        float tw = textW(label, tscale);
-        text(label, x + (w - tw) / 2 + 0.5f * tscale, y + (h - 8 * tscale) / 2, tscale, white);
+        const char *nl = strchr(label, '\n');
+        if (!nl) {
+            float tw = textW(label, tscale);
+            text(label, x + (w - tw) / 2 + 0.5f * tscale, y + (h - 8 * tscale) / 2, tscale, white);
+            return;
+        }
+        // dalawang linya: "Linya 1\nLinya 2"
+        char l1[64];
+        size_t n = (size_t)(nl - label);
+        if (n >= sizeof l1) n = sizeof l1 - 1;
+        memcpy(l1, label, n);
+        l1[n] = 0;
+        const char *l2 = nl + 1;
+        float gapY = tscale * 3;
+        float ty = y + (h - (8 * tscale * 2 + gapY)) / 2;
+        float tw1 = textW(l1, tscale), tw2 = textW(l2, tscale);
+        text(l1, x + (w - tw1) / 2 + 0.5f * tscale, ty, tscale, white);
+        text(l2, x + (w - tw2) / 2 + 0.5f * tscale, ty + 8 * tscale + gapY, tscale, white);
     }
 };
 
@@ -157,8 +173,8 @@ static void buildUI(UI &u) {
     bool en = S.enabled > 0.5f;
     u.button(303, p.px + gap + (bw + gap) * 3, y1, bw, bh, en ? "FX ON" : "FX OFF",
              en ? C_ON : C_OFF, sc);
-    u.button(304, p.px + gap + (bw + gap) * 3, y2, bw, bh, "LIGHT", C_BTN, sc);
-    static const char *pn[3] = {"NATURAL", "CINEMA", "VIVID"};
+    u.button(304, p.px + gap + (bw + gap) * 3, y2, bw, bh, "National and local\nbroadcast", C_BTN, sc);
+    static const char *pn[3] = {"Realistic and color\nOptimization", "Lightning and Color", "Next-Gen"};
     for (int k = 0; k < 3; k++)
         u.button(300 + k, p.px + gap + (bw + gap) * k, y2, bw, bh, pn[k], C_BTN, sc);
 }

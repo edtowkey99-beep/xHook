@@ -194,6 +194,22 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     restoreState(st);
 }
 
+// ---------------------------------------------------------------- frame limiter
+// pinipigilan ang laro na lumampas sa FPS LIMIT (0 = walang limit)
+static void paceFrame() {
+    static double next = 0;
+    int lim = (int)(S.fpsLimit + 0.5f);
+    if (lim <= 0) { next = 0; return; }
+    double period = 1.0 / lim;
+    double t = nowSec();
+    if (next == 0) next = t;
+    double wait = next - t;
+    if (wait > 0) usleep((useconds_t)(wait * 1e6));
+    next += period;
+    double now = nowSec();
+    if (next < now - period) next = now;   // kung nahuhuli, huwag mag-ipon ng atraso
+}
+
 // ---------------------------------------------------------------- hooks
 typedef EGLBoolean (*SwapFn)(EGLDisplay, EGLSurface);
 typedef EGLBoolean (*SwapDamageFn)(EGLDisplay, EGLSurface, EGLint *, EGLint);
@@ -204,15 +220,18 @@ static SwapDamageFn g_o_dmgK = nullptr, g_o_dmgE = nullptr;
 static GetProcFn g_o_getproc = nullptr;
 
 static EGLBoolean my_swap(EGLDisplay d, EGLSurface s) {
+    paceFrame();
     doEffect(d, s);
     return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);
 }
 static EGLBoolean my_swap_dmgK(EGLDisplay d, EGLSurface s, EGLint *rects, EGLint n) {
+    paceFrame();
     doEffect(d, s);
     if (g_o_dmgK) return g_o_dmgK(d, s, rects, n);
     return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);
 }
 static EGLBoolean my_swap_dmgE(EGLDisplay d, EGLSurface s, EGLint *rects, EGLint n) {
+    paceFrame();
     doEffect(d, s);
     if (g_o_dmgE) return g_o_dmgE(d, s, rects, n);
     return g_o_swap ? g_o_swap(d, s) : eglSwapBuffers(d, s);

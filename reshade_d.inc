@@ -31,6 +31,8 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
 
     pollConfig();
     g_w = w; g_h = h;
+    // tanggal muna: bloom, DOF blur at motion blur (naka-off kahit ano pa ang nasa cfg)
+    S.bloom = 0; S.dof = 0; S.motion = 0;
     {   // FPS counter
         static int fr = 0;
         static double t0 = 0;
@@ -131,6 +133,7 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
                 glUniform1f(r->loc[U_GAIN], S.gain);
                 glUniform1f(r->loc[U_BLACK], S.black);
                 glUniform1f(r->loc[U_WHITE], S.white);
+                glUniform1f(r->loc[U_FWARM], S.floorWarm);
                 if (bloomOn) {
                     glUniform1i(r->loc[U_BLOOMTEX], 1);
                     glUniform1f(r->loc[U_BLOOM], S.bloom);

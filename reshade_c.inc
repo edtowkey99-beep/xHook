@@ -40,15 +40,17 @@ static GLuint makeProg(const char *vs, const char *fs) {
 enum { U_TEX, U_BLOOMTEX, U_HIST, U_PX, U_SHARPEN, U_CONTRAST, U_SAT, U_VIB, U_BRIGHT, U_VIG,
        U_WARM, U_REAL, U_REALSTR, U_DLSS, U_AA, U_BLOOM, U_DOF, U_FOCUS, U_HAZE, U_MOTION,
        U_HASHIST, U_Q, U_REFL, U_SKIN, U_SKINSM, U_SWEAT, U_TECH, U_CURVE,
-       U_GAMMA, U_LIFT, U_GAIN, U_BLACK, U_WHITE, U_FWARM, NU };
+       U_GAMMA, U_LIFT, U_GAIN, U_BLACK, U_WHITE, U_FWARM, U_DEPTHF, NU };
 static const char *UN[NU] = {"uTex", "uBloomTex", "uHist", "uPx", "uSharpen", "uContrast", "uSat",
     "uVib", "uBright", "uVig", "uWarm", "uReal", "uRealStr", "uDlss", "uAA", "uBloom", "uDof",
     "uFocus", "uHaze", "uMotion", "uHasHist", "uQ", "uRefl", "uSkin", "uSkinSm", "uSweat", "uTech",
-    "uCurve", "uGamma", "uLift", "uGain", "uBlack", "uWhite", "uFWarm"};
+    "uCurve", "uGamma", "uLift", "uGain", "uBlack", "uWhite", "uFWarm", "uDepthF"};
 
 struct Res {
     EGLContext ctx = EGL_NO_CONTEXT;
     bool ok = false, hasHist = false, inited = false;
+    bool verDone = false, verOk = false;
+    GLenum ifmt = GL_RGB8, fmt = GL_RGB, type = GL_UNSIGNED_BYTE;
     unsigned key = 0xFFFFFFFFu;
     GLuint prog = 0, pBright = 0, pBlur = 0, uiProg = 0;
     GLuint vao = 0, uiVao = 0, uiVbo = 0, tex = 0, hist = 0, font = 0;
@@ -132,6 +134,7 @@ static unsigned makeKey(int q, bool bloomOn, bool motionOn) {
     if (S.refl > 0.01f) k |= 1u << 11;
     if (S.reflHigh > 0.5f && S.refl > 0.01f) k |= 1u << 15;
     if (S.floorWarm > 0.01f) k |= 1u << 16;
+    if (S.depthField > 0.01f) k |= 1u << 17;
     if (skinOn) k |= 1u << 12;
     if (S.tech > 0.01f || S.curve > 0.01f || fabsf(S.gamma - 1.f) > 0.01f || fabsf(S.lift) > 0.002f ||
         fabsf(S.gain - 1.f) > 0.01f || S.black > 0.002f || S.white < 0.998f) k |= 1u << 13;
@@ -151,11 +154,12 @@ static void buildVariant(Res &r, unsigned key) {
     if (key & (1u << 8)) d += "#define F_VIG\n";
     if (key & (1u << 9)) d += "#define F_BLOOM\n";
     if (key & (1u << 10)) d += "#define F_MOTION\n";
-    if (key & (1u << 11)) { d += "#define F_REFL\n#define STEPS "; d += ((key & (1u << 15)) ? "16" : "10"); d += "\n"; }
+    if (key & (1u << 11)) { d += "#define F_REFL\n#define STEPS "; d += ((key & (1u << 15)) ? "10" : "6"); d += "\n"; }
     if (key & (1u << 12)) d += "#define F_SKIN\n";
     if (key & (1u << 13)) d += "#define F_SWEET\n";
     if (key & (1u << 14)) d += "#define F_SKINVIEW\n";
     if (key & (1u << 16)) d += "#define F_FWARM\n";
+    if (key & (1u << 17)) d += "#define F_DEPTHF\n";
     std::string src = std::string("#version 300 es\n") + d + FS_BODY;
     if (r.prog) glDeleteProgram(r.prog);
     r.prog = makeProg(VS_FULL, src.c_str());

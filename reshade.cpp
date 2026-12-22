@@ -55,6 +55,7 @@ struct Settings {
     float iconMini = 0;                   // 1 = maliit na icon lang
     float reflHigh = 0;                   // 0 = reflection medium, 1 = high
     float floorWarm = 0.30f;              // init ng ilaw na nakatutok sa sahig
+    float depthField = 0.30f;             // ilaw na pool sa sahig (depth on field)
     float fpsLimit = 0;                   // 0 = walang limit, 30 o 60 = limit ng FPS ng laro
 };
 static Settings S;
@@ -71,7 +72,7 @@ static Key KEYS[] = {
     {"sweat", &S.sweat}, {"technicolor", &S.tech}, {"curves", &S.curve}, {"gamma", &S.gamma},
     {"shadows", &S.lift}, {"highlights", &S.gain}, {"black_point", &S.black},
     {"white_point", &S.white}, {"fxaa", &S.fxaa}, {"skin_view", &S.skinView},
-    {"fps_counter", &S.fpsShow}, {"icon_x", &S.iconX}, {"icon_y", &S.iconY}, {"icon_mini", &S.iconMini}, {"fps_limit", &S.fpsLimit}, {"reflection_high", &S.reflHigh}, {"floor_warm", &S.floorWarm},
+    {"fps_counter", &S.fpsShow}, {"icon_x", &S.iconX}, {"icon_y", &S.iconY}, {"icon_mini", &S.iconMini}, {"fps_limit", &S.fpsLimit}, {"reflection_high", &S.reflHigh}, {"floor_warm", &S.floorWarm}, {"depth_on_field", &S.depthField},
 };
 static const int NKEYS = sizeof(KEYS) / sizeof(KEYS[0]);
 
@@ -133,8 +134,7 @@ static Item ITEMS[] = {
     {"REALISTIC", &S.realistic, 0, 1, 1, 1},
     {"DLSS5", &S.dlss5, 0, 1, 1, 1},
     {"HAZE", &S.haze, 0, 1, 0.05f, 0},
-    {"FLOOR FOCUS", &S.refl, 0, 1, 0.05f, 0},
-    {"REFL HIGH", &S.reflHigh, 0, 1, 1, 1},
+    {"DEPTH ON FIELD", &S.depthField, 0, 1, 0.05f, 0},
     {"FLOOR WARM", &S.floorWarm, 0, 1, 0.05f, 0},
     {"SHARPEN", &S.sharpen, 0, 1.5f, 0.05f, 0},
     {"REAL STR", &S.realStr, 0, 1, 0.05f, 0},
@@ -163,7 +163,7 @@ static Item ITEMS[] = {
 };
 static const int NITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 static const int PER_COL = 9;
-static const int PAGE1_N = 14;   // bilang ng item sa unang pahina
+static const int PAGE1_N = 13;   // bilang ng item sa unang pahina
 static volatile int g_page = 0;
 static inline int pageFirst() { return g_page ? PAGE1_N : 0; }
 static inline int pageCount() { return g_page ? NITEMS - PAGE1_N : PAGE1_N; }

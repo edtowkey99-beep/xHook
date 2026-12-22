@@ -22,17 +22,20 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     eglQuerySurface(dpy, surf, EGL_WIDTH, &w);
     eglQuerySurface(dpy, surf, EGL_HEIGHT, &h);
     if (w < 64 || h < 64) return;
-    const char *ver = (const char *)glGetString(GL_VERSION);
-    if (n <= 3) LOGI("swap #%d size=%dx%d ver=%s", n, w, h, ver ? ver : "?");
-    if (!ver || !strstr(ver, "OpenGL ES 3")) return;
-
     Res *r = getRes(ctx);
     if (!r) return;
+    if (!r->verDone) {   // tingnan ang bersyon isang beses lang bawat context
+        const char *ver = (const char *)glGetString(GL_VERSION);
+        r->verOk = ver && strstr(ver, "OpenGL ES 3");
+        r->verDone = true;
+        LOGI("swap size=%dx%d ver=%s ok=%d", w, h, ver ? ver : "?", (int)r->verOk);
+    }
+    if (!r->verOk) return;
 
     pollConfig();
     g_w = w; g_h = h;
     // tanggal muna: bloom, DOF blur at motion blur (naka-off kahit ano pa ang nasa cfg)
-    S.bloom = 0; S.dof = 0; S.motion = 0;
+    S.bloom = 0; S.dof = 0; S.motion = 0; S.refl = 0;
     {   // FPS counter
         static int fr = 0;
         static double t0 = 0;
@@ -75,11 +78,10 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     if (q > 2) q = 2;
 
     if (fxOn) {
-        GLenum ifmt, fmt, type;
-        fbFormat(ifmt, fmt, type);
         glBindTexture(GL_TEXTURE_2D, r->tex);
         if (r->tw != w || r->th != h) {
-            glTexImage2D(GL_TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, nullptr);
+            fbFormat(r->ifmt, r->fmt, r->type);   // format kinukuha lang kapag nagbago ang laki
+            glTexImage2D(GL_TEXTURE_2D, 0, r->ifmt, w, h, 0, r->fmt, r->type, nullptr);
             r->tw = w; r->th = h;
         }
         while (glGetError() != GL_NO_ERROR) {}
@@ -96,7 +98,7 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
             if (motionOn && (r->hw != w || r->hh != h)) {
                 glActiveTexture(GL_TEXTURE2);
                 glBindTexture(GL_TEXTURE_2D, r->hist);
-                glTexImage2D(GL_TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, nullptr);
+                glTexImage2D(GL_TEXTURE_2D, 0, r->ifmt, w, h, 0, r->fmt, r->type, nullptr);
                 r->hw = w; r->hh = h;
                 r->hasHist = false;
                 glActiveTexture(GL_TEXTURE0);
@@ -134,6 +136,7 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
                 glUniform1f(r->loc[U_BLACK], S.black);
                 glUniform1f(r->loc[U_WHITE], S.white);
                 glUniform1f(r->loc[U_FWARM], S.floorWarm);
+                glUniform1f(r->loc[U_DEPTHF], S.depthField);
                 if (bloomOn) {
                     glUniform1i(r->loc[U_BLOOMTEX], 1);
                     glUniform1f(r->loc[U_BLOOM], S.bloom);

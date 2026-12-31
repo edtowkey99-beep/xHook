@@ -134,7 +134,7 @@ struct Item { const char *name; float *p; float mn, mx, st; int toggle; };
 static Item ITEMS[] = {
     {"REALISTIC", &S.realistic, 0, 1, 1, 1},
     {"DLSS5", &S.dlss5, 0, 1, 1, 1},
-    {"HAZE", &S.haze, 0, 1, 0.05f, 0},
+    {"REAL FOG", &S.haze, 0, 1, 0.05f, 0},
     {"DEPTH ON FIELD", &S.depthField, 0, 1, 0.05f, 0},
     {"FX SCALE", &S.fxScale, 0.5f, 1.0f, 0.05f, 0},
     {"FLOOR WARM", &S.floorWarm, 0, 1, 0.05f, 0},

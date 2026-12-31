@@ -78,40 +78,60 @@ static void doEffect(EGLDisplay dpy, EGLSurface surf) {
     if (q > 2) q = 2;
 
     if (fxOn) {
+        // kung mas maliit sa 100% ang FX SCALE, babaan muna ang laki ng kopya (mas magaan sa GPU)
+        int ew = w, eh = h;
+        bool scaled = S.fxScale < 0.99f;
+        if (scaled) {
+            ew = (int)(w * S.fxScale + 0.5f); if (ew < 16) ew = 16;
+            eh = (int)(h * S.fxScale + 0.5f); if (eh < 16) eh = 16;
+        }
         glBindTexture(GL_TEXTURE_2D, r->tex);
-        if (r->tw != w || r->th != h) {
+        if (r->tw != ew || r->th != eh) {
             fbFormat(r->ifmt, r->fmt, r->type);   // format kinukuha lang kapag nagbago ang laki
-            glTexImage2D(GL_TEXTURE_2D, 0, r->ifmt, w, h, 0, r->fmt, r->type, nullptr);
-            r->tw = w; r->th = h;
+            glTexImage2D(GL_TEXTURE_2D, 0, r->ifmt, ew, eh, 0, r->fmt, r->type, nullptr);
+            r->tw = ew; r->th = eh;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, r->sfbo);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->tex, 0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         }
         while (glGetError() != GL_NO_ERROR) {}
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-        GLenum err = glGetError();
+        GLenum err;
+        if (scaled) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, r->sfbo);
+            glBlitFramebuffer(0, 0, w, h, 0, 0, ew, eh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            err = glGetError();
+        } else {
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+            err = glGetError();
+        }
         if (err == GL_NO_ERROR) {
             bool bloomOn = false;
             if (S.bloom > 0.01f) {
                 static int bframe = 0;   // sa LOW/MEDIUM, bawat ikalawang frame lang ang bloom
                 bool doB = (q >= 2) || ((bframe++ & 1) == 0) || r->bw == 0;
-                bloomOn = doB ? runBloom(r, w, h, q) : (!g_bloomBad && r->bw > 0);
+                bloomOn = doB ? runBloom(r, ew, eh, q) : (!g_bloomBad && r->bw > 0);
             }
-            bool motionOn = S.motion > 0.01f;
-            if (motionOn && (r->hw != w || r->hh != h)) {
+            bool motionOn = S.motion > 0.01f && !scaled;
+            if (motionOn && (r->hw != ew || r->hh != eh)) {
                 glActiveTexture(GL_TEXTURE2);
                 glBindTexture(GL_TEXTURE_2D, r->hist);
                 glTexImage2D(GL_TEXTURE_2D, 0, r->ifmt, w, h, 0, r->fmt, r->type, nullptr);
-                r->hw = w; r->hh = h;
+                r->hw = ew; r->hh = eh;
                 r->hasHist = false;
                 glActiveTexture(GL_TEXTURE0);
             }
             if (!motionOn) r->hasHist = false;
 
+            glViewport(0, 0, w, h);   // runBloom nagpalit ng viewport
             unsigned key = makeKey(q, bloomOn, motionOn);
             if (key != r->key) buildVariant(*r, key);
 
             if (r->prog) {
                 glUseProgram(r->prog);
                 glUniform1i(r->loc[U_TEX], 0);
-                glUniform2f(r->loc[U_PX], 1.0f / w, 1.0f / h);
+                glUniform2f(r->loc[U_PX], 1.0f / ew, 1.0f / eh);
                 glUniform1f(r->loc[U_SHARPEN], S.sharpen);
                 glUniform1f(r->loc[U_CONTRAST], S.contrast);
                 glUniform1f(r->loc[U_SAT], S.saturation);

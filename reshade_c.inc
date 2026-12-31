@@ -49,6 +49,7 @@ static const char *UN[NU] = {"uTex", "uBloomTex", "uHist", "uPx", "uSharpen", "u
 struct Res {
     EGLContext ctx = EGL_NO_CONTEXT;
     bool ok = false, hasHist = false, inited = false;
+    GLuint sfbo = 0;   // FBO para sa blit ng maliit na kopya ng screen
     bool verDone = false, verOk = false;
     GLenum ifmt = GL_RGB8, fmt = GL_RGB, type = GL_UNSIGNED_BYTE;
     unsigned key = 0xFFFFFFFFu;
@@ -92,6 +93,7 @@ static void initRes(Res &r) {
     texParams(r.bt[0], GL_LINEAR);
     texParams(r.bt[1], GL_LINEAR);
     glGenFramebuffers(2, r.fbo);
+    glGenFramebuffers(1, &r.sfbo);
 
     // font atlas
     std::vector<unsigned char> a(ATLAS_W * ATLAS_H, 0);

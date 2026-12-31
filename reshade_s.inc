@@ -119,7 +119,7 @@ static const char *FS_BODY =
     " float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));\n"
     " c=mix(vec3(l),c,1.+uVib*(1.-(mx-mn)));\n"
     "#ifdef F_HAZE\n"
-    " float dz=smoothstep(.15,.85,1.-vUV.y);\n"
+    " float dz=smoothstep(.35,.95,vUV.y);\n"
     " float nz=sin(vUV.x*7.3+sin(vUV.y*4.1)*2.)*sin(vUV.y*5.7+vUV.x*2.3)*.5+.5;\n"
     " float fog=uHaze*dz*(.6+.4*nz)*.6;\n"
     " vec3 fc=vec3(.74,.78,.84)*(.85+.15*luma(c));\n"
